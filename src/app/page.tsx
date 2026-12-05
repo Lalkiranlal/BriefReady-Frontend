@@ -29,6 +29,7 @@ type TabKey = 'audit' | 'plan' | 'questions' | 'brief';
 export default function HomePage() {
   const [isBooting, setIsBooting] = useState(true);
   const [hasOnboarded, setHasOnboarded] = useState(false);
+  const [onboardingInitialStep, setOnboardingInitialStep] = useState<0 | 1 | 2>(0);
   const [showTour, setShowTour] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [rawRequest, setRawRequest] = useState<string>('');
@@ -48,19 +49,45 @@ export default function HomePage() {
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
 
   useEffect(() => {
-    const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
-    const savedTourDone = window.localStorage.getItem('briefready_tour_done') === 'true';
     const savedDomain = window.localStorage.getItem('briefready_domain') as DomainPreset | null;
-    if (savedOnboarded) setHasOnboarded(true);
-    if (savedOnboarded && !savedTourDone) setShowTour(true);
     if (savedDomain) setDomainMode(savedDomain);
 
     void initFirebaseAnalytics();
+
+    let authReady = false;
+    let minDelayDone = false;
+
+    const finishBootIfReady = () => {
+      if (authReady && minDelayDone) {
+        setIsBooting(false);
+      }
+    };
+
     const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
       setCurrentUser(user);
+
+      if (!authReady) {
+        authReady = true;
+        const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
+        const isGuestSession = window.sessionStorage.getItem('briefready_guest_session') === 'true';
+        const savedTourDone = window.localStorage.getItem('briefready_tour_done') === 'true';
+
+        // Authenticated users enter workspace only if they completed onboarding;
+        // guests stay in workspace only for their active tab session.
+        const shouldEnterWorkspace = Boolean((user && savedOnboarded) || isGuestSession);
+        setHasOnboarded(shouldEnterWorkspace);
+        if (shouldEnterWorkspace && !savedTourDone) {
+          setShowTour(true);
+        }
+        finishBootIfReady();
+      }
     });
 
-    const timer = setTimeout(() => setIsBooting(false), 950);
+    const timer = setTimeout(() => {
+      minDelayDone = true;
+      finishBootIfReady();
+    }, 650);
+
     return () => {
       clearTimeout(timer);
       unsub();
@@ -173,11 +200,18 @@ export default function HomePage() {
     return (
       <OnboardingFlow
         initialDomain={domainMode}
+        initialStep={onboardingInitialStep}
         currentUser={currentUser}
-        onComplete={(selectedDomain) => {
+        onComplete={(selectedDomain, mode) => {
           setDomainMode(selectedDomain);
-          window.localStorage.setItem('briefready_onboarded', 'true');
           window.localStorage.setItem('briefready_domain', selectedDomain);
+          if (mode === 'auth') {
+            window.localStorage.setItem('briefready_onboarded', 'true');
+            window.sessionStorage.removeItem('briefready_guest_session');
+          } else {
+            window.sessionStorage.setItem('briefready_guest_session', 'true');
+            window.localStorage.removeItem('briefready_onboarded');
+          }
           setHasOnboarded(true);
           if (window.localStorage.getItem('briefready_tour_done') !== 'true') {
             setShowTour(true);
@@ -196,16 +230,37 @@ export default function HomePage() {
         onSelectHistory={handleSelectHistory}
         onNewAudit={handleNewAudit}
         domainMode={domainMode}
-        onChangeDomainMode={setDomainMode}
+        onChangeDomainMode={(nextDomain) => {
+          setDomainMode(nextDomain);
+          window.localStorage.setItem('briefready_domain', nextDomain);
+        }}
         isDomainLocked={isDomainLocked}
         providerPreference={providerPreference}
         onChangeProviderPreference={setProviderPreference}
         userEmail={currentUser?.email ?? null}
         onReplayOnboarding={() => {
+          window.localStorage.removeItem('briefready_onboarded');
           window.localStorage.removeItem('briefready_tour_done');
+          window.sessionStorage.removeItem('briefready_guest_session');
+          window.sessionStorage.removeItem('briefready_onboarding_step');
+          setOnboardingInitialStep(0);
           setHasOnboarded(false);
         }}
-        onSignOut={() => void signOut(getFirebaseAuth())}
+        onSignIn={() => {
+          window.localStorage.removeItem('briefready_onboarded');
+          window.sessionStorage.removeItem('briefready_guest_session');
+          window.sessionStorage.setItem('briefready_onboarding_step', '2');
+          setOnboardingInitialStep(2);
+          setHasOnboarded(false);
+        }}
+        onSignOut={() => {
+          void signOut(getFirebaseAuth());
+          window.localStorage.removeItem('briefready_onboarded');
+          window.sessionStorage.removeItem('briefready_guest_session');
+          window.sessionStorage.setItem('briefready_onboarding_step', '2');
+          setOnboardingInitialStep(2);
+          setHasOnboarded(false);
+        }}
       />
 
       {/* Main Content Area */}
@@ -276,7 +331,7 @@ export default function HomePage() {
           {/* Left Pane: Source Request & Evidence Highlighter */}
           <div
             data-tour="source-pane"
-            className="lg:col-span-5 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px]"
+            className="lg:col-span-5 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px] z-30"
           >
             <SourceViewer
               rawRequest={rawRequest}
@@ -288,6 +343,8 @@ export default function HomePage() {
               isAnalyzing={isAnalyzing}
               highlightedQuote={highlightedQuote}
               vagueTerms={analysis?.vagueTerms ?? []}
+              auditItems={analysis?.auditItems ?? []}
+              questions={analysis?.questions ?? []}
               lenses={activeLenses}
               hasAnalysis={Boolean(analysis)}
             />

@@ -35,6 +35,7 @@ interface AppDrawerProps {
   onChangeProviderPreference: (pref: ProviderPreference) => void;
   userEmail: string | null;
   onReplayOnboarding: () => void;
+  onSignIn: () => void;
   onSignOut: () => void;
 }
 
@@ -50,6 +51,7 @@ export function AppDrawer({
   onChangeProviderPreference,
   userEmail,
   onReplayOnboarding,
+  onSignIn,
   onSignOut,
 }: AppDrawerProps) {
   const [expanded, setExpanded] = useState(false);
@@ -79,7 +81,7 @@ export function AppDrawer({
     <aside
       data-tour="app-drawer"
       style={{ width: expanded ? `${width}px` : '56px' }}
-      className="relative shrink-0 border-r border-[#2E3033] bg-[#161719] flex flex-col justify-between select-none transition-[width] duration-150 ease-out z-30"
+      className="relative shrink-0 border-r border-[#2E3033] bg-[#161719] flex flex-col justify-between select-none transition-[width] duration-150 ease-out z-40"
     >
       {/* Top Section */}
       <div className="flex flex-col gap-1 p-2">
@@ -248,13 +250,24 @@ export function AppDrawer({
                   <span className="text-[#6E7277] truncate">
                     {userEmail ? userEmail : 'Guest Session'}
                   </span>
-                  {userEmail && (
+                  {userEmail ? (
                     <button
                       type="button"
                       onClick={onSignOut}
-                      className="text-[#F87171] hover:underline shrink-0 ml-2"
+                      className="text-[#F87171] hover:underline shrink-0 ml-2 cursor-pointer"
                     >
                       Sign out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onSignIn();
+                      }}
+                      className="text-[#E3E3E3] hover:underline shrink-0 ml-2 cursor-pointer"
+                    >
+                      Sign in
                     </button>
                   )}
                 </div>
