@@ -10,14 +10,18 @@ export type FigmaIconName =
   | 'edit'
   | 'eye'
   | 'file'
+  | 'history'
   | 'layers'
   | 'list'
   | 'lock'
   | 'mail'
+  | 'menu'
   | 'message'
   | 'play'
+  | 'plus'
   | 'question'
   | 'server'
+  | 'settings'
   | 'star';
 
 interface FigmaIconProps {

@@ -5,44 +5,46 @@ import { Quote } from 'lucide-react';
 import { FigmaIcon } from './FigmaIcon';
 import {
   DIMENSION_LABELS,
-  ROLE_META,
+  getLensById,
+  type DynamicRoleLens,
   type PerspectiveAuditItem,
-  type RolePerspective,
 } from '@/types/brief';
 import { RoleFilterPills } from './RoleLensBar';
 
 interface ScopeAuditTabProps {
   items: PerspectiveAuditItem[];
-  activeTeamRoles: RolePerspective[];
+  lenses: DynamicRoleLens[];
+  enabledLensIds: string[];
   onHighlightQuote: (quote: string | null) => void;
 }
 
 export function ScopeAuditTab({
   items,
-  activeTeamRoles,
+  lenses,
+  enabledLensIds,
   onHighlightQuote,
 }: ScopeAuditTabProps) {
-  const [selectedLens, setSelectedLens] = useState<RolePerspective | 'ALL'>('ALL');
+  const [selectedLensId, setSelectedLensId] = useState<string | 'ALL'>('ALL');
 
   const teamItems = useMemo(
-    () => items.filter((item) => activeTeamRoles.includes(item.perspective)),
-    [items, activeTeamRoles]
+    () => items.filter((item) => enabledLensIds.includes(item.lensId)),
+    [items, enabledLensIds]
   );
 
   const counts = useMemo(() => {
-    const map: Partial<Record<RolePerspective, number>> = {};
+    const map: Record<string, number> = {};
     for (const item of teamItems) {
-      map[item.perspective] = (map[item.perspective] ?? 0) + 1;
+      map[item.lensId] = (map[item.lensId] ?? 0) + 1;
     }
     return map;
   }, [teamItems]);
 
   const filteredItems = useMemo(
     () =>
-      selectedLens === 'ALL'
+      selectedLensId === 'ALL'
         ? teamItems
-        : teamItems.filter((item) => item.perspective === selectedLens),
-    [teamItems, selectedLens]
+        : teamItems.filter((item) => item.lensId === selectedLensId),
+    [teamItems, selectedLensId]
   );
 
   const statusBadge = (status: PerspectiveAuditItem['status']) => {
@@ -73,9 +75,10 @@ export function ScopeAuditTab({
   return (
     <div className="space-y-4">
       <RoleFilterPills
-        selectedLens={selectedLens}
-        onSelectLens={setSelectedLens}
-        activeTeamRoles={activeTeamRoles}
+        lenses={lenses}
+        enabledLensIds={enabledLensIds}
+        selectedLensId={selectedLensId}
+        onSelectLens={setSelectedLensId}
         counts={counts}
       />
 
@@ -86,12 +89,12 @@ export function ScopeAuditTab({
       ) : (
         <div className="space-y-2.5">
           {filteredItems.map((item, idx) => {
-            const roleMeta = ROLE_META[item.perspective];
+            const lens = getLensById(lenses, item.lensId);
             const clickable = Boolean(item.exactQuote);
 
             return (
               <div
-                key={`${item.dimension}-${item.perspective}-${idx}`}
+                key={`${item.dimension}-${item.lensId}-${idx}`}
                 onClick={() => clickable && onHighlightQuote(item.exactQuote)}
                 className={`rounded-xl border border-[#2E3033] bg-[#1E1F20] p-3.5 transition-colors ${
                   clickable ? 'cursor-pointer hover:border-[#8AB4F8]/50' : ''
@@ -102,10 +105,8 @@ export function ScopeAuditTab({
                     <span className="text-xs font-semibold text-[#E3E3E3]">
                       {DIMENSION_LABELS[item.dimension]}
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${roleMeta.badgeClass}`}
-                    >
-                      {roleMeta.shortLabel}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-[#262729] text-[#E3E3E3] border-[#3C3E42]">
+                      {lens.shortTitle}
                     </span>
                   </div>
                   {statusBadge(item.status)}

@@ -3,45 +3,47 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { FigmaIcon } from './FigmaIcon';
-import { ROLE_META, type ProjectTask, type RolePerspective } from '@/types/brief';
+import { getLensById, type DynamicRoleLens, type ProjectTask } from '@/types/brief';
 import { RoleFilterPills } from './RoleLensBar';
 
 interface ProjectPlanTabProps {
   tasks: ProjectTask[];
-  activeTeamRoles: RolePerspective[];
+  lenses: DynamicRoleLens[];
+  enabledLensIds: string[];
   onJumpToQuestion: (questionId: string) => void;
 }
 
 export function ProjectPlanTab({
   tasks,
-  activeTeamRoles,
+  lenses,
+  enabledLensIds,
   onJumpToQuestion,
 }: ProjectPlanTabProps) {
-  const [selectedLens, setSelectedLens] = useState<RolePerspective | 'ALL'>('ALL');
+  const [selectedLensId, setSelectedLensId] = useState<string | 'ALL'>('ALL');
 
   const teamTasks = useMemo(
-    () => tasks.filter((t) => t.perspectives.some((p) => activeTeamRoles.includes(p))),
-    [tasks, activeTeamRoles]
+    () => tasks.filter((t) => t.lensIds.some((id) => enabledLensIds.includes(id))),
+    [tasks, enabledLensIds]
   );
 
   const counts = useMemo(() => {
-    const map: Partial<Record<RolePerspective, number>> = {};
+    const map: Record<string, number> = {};
     for (const task of teamTasks) {
-      for (const p of task.perspectives) {
-        if (activeTeamRoles.includes(p)) {
-          map[p] = (map[p] ?? 0) + 1;
+      for (const id of task.lensIds) {
+        if (enabledLensIds.includes(id)) {
+          map[id] = (map[id] ?? 0) + 1;
         }
       }
     }
     return map;
-  }, [teamTasks, activeTeamRoles]);
+  }, [teamTasks, enabledLensIds]);
 
   const filtered = useMemo(
     () =>
-      selectedLens === 'ALL'
+      selectedLensId === 'ALL'
         ? teamTasks
-        : teamTasks.filter((t) => t.perspectives.includes(selectedLens)),
-    [teamTasks, selectedLens]
+        : teamTasks.filter((t) => t.lensIds.includes(selectedLensId)),
+    [teamTasks, selectedLensId]
   );
 
   const readyTasks = filtered.filter((t) => t.status === 'READY');
@@ -77,12 +79,12 @@ export function ProjectPlanTab({
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {task.perspectives.map((role) => (
+        {task.lensIds.map((id) => (
           <span
-            key={role}
-            className={`px-2 py-0.5 rounded-full text-[10px] border ${ROLE_META[role].badgeClass}`}
+            key={id}
+            className="px-2 py-0.5 rounded-full text-[10px] border bg-[#262729] text-[#E3E3E3] border-[#3C3E42]"
           >
-            {ROLE_META[role].shortLabel}
+            {getLensById(lenses, id).shortTitle}
           </span>
         ))}
       </div>
@@ -92,9 +94,10 @@ export function ProjectPlanTab({
   return (
     <div className="space-y-5">
       <RoleFilterPills
-        selectedLens={selectedLens}
-        onSelectLens={setSelectedLens}
-        activeTeamRoles={activeTeamRoles}
+        lenses={lenses}
+        enabledLensIds={enabledLensIds}
+        selectedLensId={selectedLensId}
+        onSelectLens={setSelectedLensId}
         counts={counts}
       />
 

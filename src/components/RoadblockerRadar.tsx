@@ -2,20 +2,26 @@
 
 import { ArrowUpRight } from 'lucide-react';
 import { FigmaIcon } from './FigmaIcon';
-import { ROLE_META, type RoadblockerAlert, type RolePerspective } from '@/types/brief';
+import { getLensById, type DynamicRoleLens, type RoadblockerAlert } from '@/types/brief';
 
 interface RoadblockerRadarProps {
   roadblockers: RoadblockerAlert[];
-  activeTeamRoles: RolePerspective[];
+  lenses: DynamicRoleLens[];
+  enabledLensIds: string[];
   onJumpToQuestion: (questionId: string) => void;
 }
 
 export function RoadblockerRadar({
   roadblockers,
-  activeTeamRoles,
+  lenses,
+  enabledLensIds,
   onJumpToQuestion,
 }: RoadblockerRadarProps) {
-  if (!activeTeamRoles.includes('ROADBLOCKER') || roadblockers.length === 0) {
+  const roadblockerLens = lenses.find((l) => l.isRoadblocker || l.id.includes('ROADBLOCKER'));
+  if (roadblockerLens && !enabledLensIds.includes(roadblockerLens.id)) {
+    return null;
+  }
+  if (roadblockers.length === 0) {
     return null;
   }
 
@@ -69,12 +75,12 @@ export function RoadblockerRadar({
 
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-[#6E7277]">Stalls:</span>
-              {blocker.blockedRoles.map((role) => (
+              {blocker.blockedLensIds.map((id) => (
                 <span
-                  key={role}
-                  className={`px-1.5 py-0.5 rounded text-[10px] border ${ROLE_META[role].badgeClass}`}
+                  key={id}
+                  className="px-1.5 py-0.5 rounded text-[10px] border bg-[#262729] text-[#E3E3E3] border-[#3C3E42]"
                 >
-                  {ROLE_META[role].shortLabel}
+                  {getLensById(lenses, id).shortTitle}
                 </span>
               ))}
             </div>

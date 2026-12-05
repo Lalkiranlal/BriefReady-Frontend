@@ -1,9 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon';
-import type { AnalysisResponse, EditableBrief, RolePerspective } from '@/types/brief';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
+import {
+  DOMAIN_OPTIONS,
+  type AnalysisResponse,
+  type DomainPreset,
+  type DynamicRoleLens,
+  type EditableBrief,
+} from '@/types/brief';
 import { BriefReadyLoader, BriefReadyLogo } from '@/components/BriefReadyLogo';
+import { OnboardingFlow } from '@/components/OnboardingFlow';
+import { SpotlightTour } from '@/components/SpotlightTour';
+import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon';
+import { AppDrawer, type AuditHistoryItem, type ProviderPreference } from '@/components/AppDrawer';
 import { SourceViewer } from '@/components/SourceViewer';
 import { TeamProfileToggles } from '@/components/RoleLensBar';
 import { RoadblockerRadar } from '@/components/RoadblockerRadar';
@@ -14,40 +25,77 @@ import { EditableBriefTab } from '@/components/EditableBriefTab';
 
 type TabKey = 'audit' | 'plan' | 'questions' | 'brief';
 
-const DEFAULT_ROLES: RolePerspective[] = [
-  'UI_UX',
-  'FRONTEND',
-  'BACKEND',
-  'PROJECT_MANAGER',
-  'ROADBLOCKER',
-];
-
 export default function HomePage() {
   const [isBooting, setIsBooting] = useState(true);
+  const [hasOnboarded, setHasOnboarded] = useState(false);
+  const [showTour, setShowTour] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [rawRequest, setRawRequest] = useState<string>('');
   const [sampleId, setSampleId] = useState<string | undefined>(undefined);
-  const [activeTeamRoles, setActiveTeamRoles] = useState<RolePerspective[]>(DEFAULT_ROLES);
+  const [domainMode, setDomainMode] = useState<DomainPreset>('AUTO');
+  const [providerPreference, setProviderPreference] = useState<ProviderPreference>('auto');
+  const [enabledLensIds, setEnabledLensIds] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [history, setHistory] = useState<AuditHistoryItem[]>([]);
+  const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabKey>('audit');
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
 
   useEffect(() => {
+    const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
+    const savedTourDone = window.localStorage.getItem('briefready_tour_done') === 'true';
+    const savedDomain = window.localStorage.getItem('briefready_domain') as DomainPreset | null;
+    if (savedOnboarded) setHasOnboarded(true);
+    if (savedOnboarded && !savedTourDone) setShowTour(true);
+    if (savedDomain) setDomainMode(savedDomain);
+
+    void initFirebaseAnalytics();
+    const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
+      setCurrentUser(user);
+    });
+
     const timer = setTimeout(() => setIsBooting(false), 950);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
   }, []);
 
-  const handleToggleRole = (role: RolePerspective) => {
-    setActiveTeamRoles((prev) => {
-      if (prev.includes(role)) {
+  const handleToggleLens = (lensId: string) => {
+    setEnabledLensIds((prev) => {
+      if (prev.includes(lensId)) {
         if (prev.length === 1) return prev;
-        return prev.filter((r) => r !== role);
+        return prev.filter((id) => id !== lensId);
       }
-      return [...prev, role];
+      return [...prev, lensId];
     });
+  };
+
+  const handleNewAudit = () => {
+    setRawRequest('');
+    setSampleId(undefined);
+    setAnalysis(null);
+    setEnabledLensIds([]);
+    setActiveHistoryId(null);
+    setError(null);
+    setHighlightedQuote(null);
+    setFocusedQuestionId(null);
+    setActiveTab('audit');
+  };
+
+  const handleSelectHistory = (item: AuditHistoryItem) => {
+    setRawRequest(item.analysis.rawRequest);
+    setAnalysis(item.analysis);
+    setEnabledLensIds(item.analysis.activeLenses.map((l) => l.id));
+    setActiveHistoryId(item.id);
+    setError(null);
+    setHighlightedQuote(null);
+    setFocusedQuestionId(null);
   };
 
   const handleAnalyze = async () => {
@@ -61,14 +109,27 @@ export default function HomePage() {
       const res = await fetch(`${apiBase}/api/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rawRequest, activeRoles: activeTeamRoles, sampleId }),
+        body: JSON.stringify({ rawRequest, domainMode, providerPreference, sampleId }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Failed to analyze request.');
         return;
       }
-      setAnalysis(data as AnalysisResponse);
+      const result = data as AnalysisResponse;
+      setAnalysis(result);
+      setEnabledLensIds(result.activeLenses.map((l) => l.id));
+
+      const itemId = `${Date.now()}`;
+      const newEntry: AuditHistoryItem = {
+        id: itemId,
+        title: result.brief.projectTitle || 'Untitled Audit',
+        domain: result.detectedDomain,
+        readinessScore: result.readinessScore,
+        analysis: result,
+      };
+      setHistory((prev) => [newEntry, ...prev]);
+      setActiveHistoryId(itemId);
     } catch {
       setError('Network error while contacting /api/analyze.');
     } finally {
@@ -99,154 +160,249 @@ export default function HomePage() {
           ? 'text-[#F6AD55]'
           : 'text-[#F87171]';
 
+  const activeLenses: DynamicRoleLens[] = analysis?.activeLenses ?? [];
+  const selectedDomainLabel =
+    DOMAIN_OPTIONS.find((d) => d.value === domainMode)?.label ?? 'Auto-Detect';
+  const isDomainLocked = Boolean(analysis) || isAnalyzing;
+
   if (isBooting) {
     return <BriefReadyLoader fullscreen label="Loading BriefReady..." />;
   }
 
+  if (!hasOnboarded) {
+    return (
+      <OnboardingFlow
+        initialDomain={domainMode}
+        currentUser={currentUser}
+        onComplete={(selectedDomain) => {
+          setDomainMode(selectedDomain);
+          window.localStorage.setItem('briefready_onboarded', 'true');
+          window.localStorage.setItem('briefready_domain', selectedDomain);
+          setHasOnboarded(true);
+          if (window.localStorage.getItem('briefready_tour_done') !== 'true') {
+            setShowTour(true);
+          }
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#131314] text-[#E3E3E3] animate-br-fade-in">
-      {/* Minimalistic Top Bar */}
-      <header className="border-b border-[#2E3033] bg-[#131314]/90 backdrop-blur sticky top-0 z-20">
-        <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <BriefReadyLogo className="h-7 w-auto" />
-            <span className="text-[11px] text-[#6E7277] hidden sm:inline border-l border-[#2E3033] pl-2.5">
-              Virtual Review Board
-            </span>
+    <div className="min-h-screen flex bg-[#131314] text-[#E3E3E3] animate-br-fade-in">
+      {/* Left Collapsible & Resizable App Drawer */}
+      <AppDrawer
+        history={history}
+        activeHistoryId={activeHistoryId}
+        onSelectHistory={handleSelectHistory}
+        onNewAudit={handleNewAudit}
+        domainMode={domainMode}
+        onChangeDomainMode={setDomainMode}
+        isDomainLocked={isDomainLocked}
+        providerPreference={providerPreference}
+        onChangeProviderPreference={setProviderPreference}
+        userEmail={currentUser?.email ?? null}
+        onReplayOnboarding={() => {
+          window.localStorage.removeItem('briefready_tour_done');
+          setHasOnboarded(false);
+        }}
+        onSignOut={() => void signOut(getFirebaseAuth())}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Minimalistic Top Bar */}
+        <header className="border-b border-[#2E3033] bg-[#131314]/90 backdrop-blur sticky top-0 z-20">
+          <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <BriefReadyLogo className="h-7 w-auto" />
+
+              {/* Domain Status / Pre-Audit Selector */}
+              <div data-tour="domain-chip">
+                {isDomainLocked ? (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1F20] border border-[#2E3033] text-xs">
+                    <span className="text-[#6E7277]">Domain:</span>
+                    <span className="text-[#E3E3E3] font-medium">
+                      {analysis ? analysis.detectedDomain : selectedDomainLabel}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1F20] border border-[#2E3033] text-xs">
+                    <span className="text-[#6E7277]">Domain:</span>
+                    <select
+                      aria-label="Select freelance domain"
+                      value={domainMode}
+                      onChange={(e) => setDomainMode(e.target.value as DomainPreset)}
+                      className="bg-transparent text-[#E3E3E3] font-medium focus:outline-none cursor-pointer"
+                    >
+                      {DOMAIN_OPTIONS.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-[#1E1F20] text-[#E3E3E3]"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {activeLenses.length > 0 && (
+              <TeamProfileToggles
+                lenses={activeLenses}
+                enabledLensIds={enabledLensIds}
+                onToggleLens={handleToggleLens}
+              />
+            )}
+
+            {analysis && (
+              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]">
+                <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
+                <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
+                  {analysis.readinessScore}%
+                </span>
+                <span className="text-[11px] text-[#6E7277] hidden sm:inline">
+                  · {analysis.readinessLabel}
+                </span>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Split-Screen Workbench */}
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left Pane: Source Request & Evidence Highlighter */}
+          <div
+            data-tour="source-pane"
+            className="lg:col-span-5 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px]"
+          >
+            <SourceViewer
+              rawRequest={rawRequest}
+              onChangeRequest={(val, sid) => {
+                setRawRequest(val);
+                setSampleId(sid);
+              }}
+              onAnalyze={handleAnalyze}
+              isAnalyzing={isAnalyzing}
+              highlightedQuote={highlightedQuote}
+              vagueTerms={analysis?.vagueTerms ?? []}
+              lenses={activeLenses}
+              hasAnalysis={Boolean(analysis)}
+            />
           </div>
 
-          <TeamProfileToggles
-            activeTeamRoles={activeTeamRoles}
-            onToggleRole={handleToggleRole}
-          />
-
-          {analysis && (
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]">
-              <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
-              <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
-                {analysis.readinessScore}%
-              </span>
-              <span className="text-[11px] text-[#6E7277] hidden sm:inline">
-                · {analysis.readinessLabel}
-              </span>
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* Split-Screen Workbench */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Pane: Source Request & Evidence Highlighter */}
-        <div className="lg:col-span-5 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px]">
-          <SourceViewer
-            rawRequest={rawRequest}
-            onChangeRequest={(val, sid) => {
-              setRawRequest(val);
-              setSampleId(sid);
-            }}
-            onAnalyze={handleAnalyze}
-            isAnalyzing={isAnalyzing}
-            highlightedQuote={highlightedQuote}
-            vagueTerms={analysis?.vagueTerms ?? []}
-            hasAnalysis={Boolean(analysis)}
-          />
-        </div>
-
-        {/* Right Pane: Roadblocker Radar + Tabbed Review */}
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          {error && (
-            <div className="rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-3 text-xs text-[#F87171]">
-              {error}
-            </div>
-          )}
-
-          {isAnalyzing ? (
-            <BriefReadyLoader label="Running 5-perspective Zero-Assumption audit..." />
-          ) : !analysis ? (
-            <div className="rounded-xl border border-[#2E3033] bg-[#1E1F20] p-10 flex flex-col items-center justify-center text-center min-h-[380px]">
-              <BriefReadyLogo className="h-9 w-auto mb-3 opacity-90" />
-              <h2 className="text-sm font-medium text-[#E3E3E3] mb-1.5">
-                5-Perspective Virtual Review Board
-              </h2>
-              <p className="text-xs text-[#9AA0A6] max-w-md leading-relaxed">
-                Select a sample or paste an unstructured client inquiry on the left, toggle your
-                active team lenses above, and run a single-pass Zero-Assumption audit.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4 animate-br-fade-in">
-              <RoadblockerRadar
-                roadblockers={analysis.roadblockers}
-                activeTeamRoles={activeTeamRoles}
-                onJumpToQuestion={handleJumpToQuestion}
-              />
-
-              {/* Minimalistic Tab Bar */}
-              <div className="flex items-center gap-1 border-b border-[#2E3033] overflow-x-auto">
-                {(
-                  [
-                    { key: 'audit', label: 'Scope Audit', icon: 'layers', count: analysis.auditItems.length },
-                    { key: 'plan', label: 'AI Project Plan', icon: 'list', count: analysis.projectPlan.length },
-                    { key: 'questions', label: 'Client Questions', icon: 'question', count: analysis.questions.length },
-                    { key: 'brief', label: 'Editable Brief', icon: 'edit' },
-                  ] as Array<{ key: TabKey; label: string; icon: FigmaIconName; count?: number }>
-                ).map((tab) => {
-                  const active = activeTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setActiveTab(tab.key)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
-                        active
-                          ? 'border-[#E3E3E3] text-[#E3E3E3]'
-                          : 'border-transparent text-[#9AA0A6] hover:text-[#E3E3E3]'
-                      }`}
-                    >
-                      <FigmaIcon name={tab.icon} className="w-3.5 h-3.5" />
-                      <span>{tab.label}</span>
-                      {typeof tab.count === 'number' && (
-                        <span className="text-[10px] font-mono text-[#6E7277]">{tab.count}</span>
-                      )}
-                    </button>
-                  );
-                })}
+          {/* Right Pane: Roadblocker Radar + Tabbed Review */}
+          <div data-tour="review-pane" className="lg:col-span-7 flex flex-col gap-4">
+            {error && (
+              <div className="rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-3 text-xs text-[#F87171]">
+                {error}
               </div>
+            )}
 
-              {/* Active Tab Panel */}
-              <div className="pb-8">
-                {activeTab === 'audit' && (
-                  <ScopeAuditTab
-                    items={analysis.auditItems}
-                    activeTeamRoles={activeTeamRoles}
-                    onHighlightQuote={(q) => setHighlightedQuote(q)}
-                  />
-                )}
-                {activeTab === 'plan' && (
-                  <ProjectPlanTab
-                    tasks={analysis.projectPlan}
-                    activeTeamRoles={activeTeamRoles}
-                    onJumpToQuestion={handleJumpToQuestion}
-                  />
-                )}
-                {activeTab === 'questions' && (
-                  <ClientQuestionsTab
-                    questions={analysis.questions}
-                    activeTeamRoles={activeTeamRoles}
-                    focusedQuestionId={focusedQuestionId}
-                  />
-                )}
-                {activeTab === 'brief' && (
-                  <EditableBriefTab
-                    brief={analysis.brief}
-                    onChangeBrief={handleBriefChange}
-                  />
-                )}
+            {isAnalyzing ? (
+              <BriefReadyLoader label="Detecting domain & running 5-perspective audit..." />
+            ) : !analysis ? (
+              <div className="rounded-xl border border-[#2E3033] bg-[#1E1F20] p-10 flex flex-col items-center justify-center text-center min-h-[380px]">
+                <BriefReadyLogo className="h-9 w-auto mb-3 opacity-90" />
+                <h2 className="text-sm font-medium text-[#E3E3E3] mb-1.5">
+                  Adaptive 5-Perspective Review Board
+                </h2>
+                <p className="text-xs text-[#9AA0A6] max-w-md leading-relaxed">
+                  Paste any client inquiry or upload a .docx, .pdf, or .md file. BriefReady
+                  auto-detects the freelance vertical and spins up 4 domain specialists plus the
+                  Roadblocker Finder.
+                </p>
               </div>
-            </div>
-          )}
-        </div>
-      </main>
+            ) : (
+              <div className="flex flex-col gap-4 animate-br-fade-in">
+                <RoadblockerRadar
+                  roadblockers={analysis.roadblockers}
+                  lenses={activeLenses}
+                  enabledLensIds={enabledLensIds}
+                  onJumpToQuestion={handleJumpToQuestion}
+                />
+
+                {/* Minimalistic Tab Bar */}
+                <div className="flex items-center gap-1 border-b border-[#2E3033] overflow-x-auto">
+                  {(
+                    [
+                      { key: 'audit', label: 'Scope Audit', icon: 'layers', count: analysis.auditItems.length },
+                      { key: 'plan', label: 'AI Project Plan', icon: 'list', count: analysis.projectPlan.length },
+                      { key: 'questions', label: 'Client Questions', icon: 'question', count: analysis.questions.length },
+                      { key: 'brief', label: 'Editable Brief', icon: 'edit' },
+                    ] as Array<{ key: TabKey; label: string; icon: FigmaIconName; count?: number }>
+                  ).map((tab) => {
+                    const active = activeTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActiveTab(tab.key)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                          active
+                            ? 'border-[#E3E3E3] text-[#E3E3E3]'
+                            : 'border-transparent text-[#9AA0A6] hover:text-[#E3E3E3]'
+                        }`}
+                      >
+                        <FigmaIcon name={tab.icon} className="w-3.5 h-3.5" />
+                        <span>{tab.label}</span>
+                        {typeof tab.count === 'number' && (
+                          <span className="text-[10px] font-mono text-[#6E7277]">{tab.count}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Tab Panel */}
+                <div className="pb-8">
+                  {activeTab === 'audit' && (
+                    <ScopeAuditTab
+                      items={analysis.auditItems}
+                      lenses={activeLenses}
+                      enabledLensIds={enabledLensIds}
+                      onHighlightQuote={(q) => setHighlightedQuote(q)}
+                    />
+                  )}
+                  {activeTab === 'plan' && (
+                    <ProjectPlanTab
+                      tasks={analysis.projectPlan}
+                      lenses={activeLenses}
+                      enabledLensIds={enabledLensIds}
+                      onJumpToQuestion={handleJumpToQuestion}
+                    />
+                  )}
+                  {activeTab === 'questions' && (
+                    <ClientQuestionsTab
+                      questions={analysis.questions}
+                      lenses={activeLenses}
+                      enabledLensIds={enabledLensIds}
+                      focusedQuestionId={focusedQuestionId}
+                    />
+                  )}
+                  {activeTab === 'brief' && (
+                    <EditableBriefTab
+                      brief={analysis.brief}
+                      onChangeBrief={handleBriefChange}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {showTour && (
+        <SpotlightTour
+          onFinish={() => {
+            window.localStorage.setItem('briefready_tour_done', 'true');
+            setShowTour(false);
+          }}
+        />
+      )}
     </div>
   );
 }

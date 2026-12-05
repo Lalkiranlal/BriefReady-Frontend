@@ -2,47 +2,49 @@
 
 import { useMemo, useState } from 'react';
 import { FigmaIcon } from './FigmaIcon';
-import { ROLE_META, type ClientQuestion, type RolePerspective } from '@/types/brief';
+import { getLensById, type ClientQuestion, type DynamicRoleLens } from '@/types/brief';
 import { RoleFilterPills } from './RoleLensBar';
 
 interface ClientQuestionsTabProps {
   questions: ClientQuestion[];
-  activeTeamRoles: RolePerspective[];
+  lenses: DynamicRoleLens[];
+  enabledLensIds: string[];
   focusedQuestionId: string | null;
 }
 
 export function ClientQuestionsTab({
   questions,
-  activeTeamRoles,
+  lenses,
+  enabledLensIds,
   focusedQuestionId,
 }: ClientQuestionsTabProps) {
-  const [selectedLens, setSelectedLens] = useState<RolePerspective | 'ALL'>('ALL');
+  const [selectedLensId, setSelectedLensId] = useState<string | 'ALL'>('ALL');
   const [exportTone, setExportTone] = useState<'email' | 'chat'>('email');
   const [copied, setCopied] = useState(false);
 
   const teamQuestions = useMemo(
-    () => questions.filter((q) => q.perspectives.some((p) => activeTeamRoles.includes(p))),
-    [questions, activeTeamRoles]
+    () => questions.filter((q) => q.lensIds.some((id) => enabledLensIds.includes(id))),
+    [questions, enabledLensIds]
   );
 
   const counts = useMemo(() => {
-    const map: Partial<Record<RolePerspective, number>> = {};
+    const map: Record<string, number> = {};
     for (const q of teamQuestions) {
-      for (const p of q.perspectives) {
-        if (activeTeamRoles.includes(p)) {
-          map[p] = (map[p] ?? 0) + 1;
+      for (const id of q.lensIds) {
+        if (enabledLensIds.includes(id)) {
+          map[id] = (map[id] ?? 0) + 1;
         }
       }
     }
     return map;
-  }, [teamQuestions, activeTeamRoles]);
+  }, [teamQuestions, enabledLensIds]);
 
   const filtered = useMemo(
     () =>
-      selectedLens === 'ALL'
+      selectedLensId === 'ALL'
         ? teamQuestions
-        : teamQuestions.filter((q) => q.perspectives.includes(selectedLens)),
-    [teamQuestions, selectedLens]
+        : teamQuestions.filter((q) => q.lensIds.includes(selectedLensId)),
+    [teamQuestions, selectedLensId]
   );
 
   const priorityLabel = (p: ClientQuestion['priority']) => {
@@ -59,7 +61,7 @@ export function ClientQuestionsTab({
 
   const handleCopy = async () => {
     const lines = filtered.map((q, idx) => {
-      const roles = q.perspectives.map((r) => ROLE_META[r].shortLabel).join('/');
+      const roles = q.lensIds.map((id) => getLensById(lenses, id).shortTitle).join('/');
       if (exportTone === 'email') {
         return `${idx + 1}. ${q.question}\n   - Unlocks: ${q.unlocksPhase} (${roles})`;
       }
@@ -80,9 +82,10 @@ export function ClientQuestionsTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RoleFilterPills
-          selectedLens={selectedLens}
-          onSelectLens={setSelectedLens}
-          activeTeamRoles={activeTeamRoles}
+          lenses={lenses}
+          enabledLensIds={enabledLensIds}
+          selectedLensId={selectedLensId}
+          onSelectLens={setSelectedLensId}
           counts={counts}
         />
 
@@ -147,12 +150,12 @@ export function ClientQuestionsTab({
                   >
                     {priorityLabel(q.priority)}
                   </span>
-                  {q.perspectives.map((role) => (
+                  {q.lensIds.map((id) => (
                     <span
-                      key={role}
-                      className={`px-2 py-0.5 rounded-full text-[10px] border ${ROLE_META[role].badgeClass}`}
+                      key={id}
+                      className="px-2 py-0.5 rounded-full text-[10px] border bg-[#262729] text-[#E3E3E3] border-[#3C3E42]"
                     >
-                      {ROLE_META[role].shortLabel}
+                      {getLensById(lenses, id).shortTitle}
                     </span>
                   ))}
                 </div>

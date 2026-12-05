@@ -37,7 +37,7 @@ export function EditableBriefTab({ brief, onChangeBrief }: EditableBriefTabProps
       '',
       `- **Timeline:** ${brief.timeline}`,
       `- **Budget / Tier:** ${brief.budgetOrTier}`,
-      `- **Tech / Constraints:** ${brief.techStackOrConstraints}`,
+      `- **Constraints & Formats:** ${brief.constraintsOrFormats}`,
       `- **Sign-off Owner:** ${brief.signOffOwner}`,
     ].join('\n');
 
@@ -145,12 +145,12 @@ export function EditableBriefTab({ brief, onChangeBrief }: EditableBriefTabProps
           </div>
           <div>
             <label className="block text-[11px] uppercase tracking-wider text-[#6E7277] mb-1">
-              Tech Stack & Constraints
+              Constraints, Formats & Revisions
             </label>
             <input
               type="text"
-              value={brief.techStackOrConstraints}
-              onChange={(e) => updateField('techStackOrConstraints', e.target.value)}
+              value={brief.constraintsOrFormats}
+              onChange={(e) => updateField('constraintsOrFormats', e.target.value)}
               className="w-full bg-[#131314] border border-[#2E3033] rounded-lg px-3 py-2 text-xs text-[#E3E3E3] focus:outline-none focus:border-[#8AB4F8]"
             />
           </div>

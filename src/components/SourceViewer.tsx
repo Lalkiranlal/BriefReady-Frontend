@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FigmaIcon } from './FigmaIcon';
-import { ROLE_META, type VagueTermHighlight } from '@/types/brief';
+import { getLensById, type DynamicRoleLens, type VagueTermHighlight } from '@/types/brief';
 
 interface SourceViewerProps {
   rawRequest: string;
@@ -11,6 +11,7 @@ interface SourceViewerProps {
   isAnalyzing: boolean;
   highlightedQuote: string | null;
   vagueTerms: VagueTermHighlight[];
+  lenses: DynamicRoleLens[];
   hasAnalysis: boolean;
 }
 
@@ -21,6 +22,7 @@ export function SourceViewer({
   isAnalyzing,
   highlightedQuote,
   vagueTerms,
+  lenses,
   hasAnalysis,
 }: SourceViewerProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'evidence'>('edit');
@@ -28,6 +30,12 @@ export function SourceViewer({
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [activeTooltip, setActiveTooltip] = useState<{
+    roleTitle: string;
+    reason: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const markRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -35,8 +43,14 @@ export function SourceViewer({
   useEffect(() => {
     if (hasAnalysis) {
       setViewMode('evidence');
+    } else {
+      setViewMode('edit');
+      if (!rawRequest) {
+        setUploadedFilename(null);
+        setUploadError(null);
+      }
     }
-  }, [hasAnalysis]);
+  }, [hasAnalysis, rawRequest]);
 
   useEffect(() => {
     if (highlightedQuote && viewMode !== 'evidence') {
@@ -142,22 +156,24 @@ export function SourceViewer({
       if (span.start > cursor) {
         nodes.push(rawRequest.slice(cursor, span.start));
       }
+      const lens = getLensById(lenses, span.term.lensId);
       nodes.push(
-        <span key={`${span.start}-${i}`} className="relative inline-block group">
-          <span className="bg-[#F6AD55]/15 text-[#F6AD55] border-b border-dashed border-[#F6AD55]/60 px-0.5 rounded-sm cursor-help">
-            {rawRequest.slice(span.start, span.end)}
-          </span>
-          <span
-            role="tooltip"
-            className="pointer-events-none opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all duration-75 absolute left-0 top-full mt-1.5 z-30 w-72 rounded-xl border border-[#44474A] bg-[#262729] p-3 shadow-xl text-left"
-          >
-            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#F6AD55] mb-1">
-              {ROLE_META[span.term.perspective].label}
-            </span>
-            <span className="block text-xs text-[#E3E3E3] leading-relaxed">
-              {span.term.reason}
-            </span>
-          </span>
+        <span
+          key={`${span.start}-${i}`}
+          onMouseEnter={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 304 : r.left;
+            setActiveTooltip({
+              roleTitle: lens.roleTitle,
+              reason: span.term.reason,
+              x: Math.min(maxLeft, Math.max(16, r.left)),
+              y: r.bottom + 6,
+            });
+          }}
+          onMouseLeave={() => setActiveTooltip(null)}
+          className="bg-[#F6AD55]/15 text-[#F6AD55] border-b border-dashed border-[#F6AD55]/60 px-0.5 rounded-sm cursor-help"
+        >
+          {rawRequest.slice(span.start, span.end)}
         </span>
       );
       cursor = span.end;
@@ -190,7 +206,6 @@ export function SourceViewer({
         isDragging ? 'border-[#E3E3E3]' : 'border-[#2E3033]'
       }`}
     >
-      {/* Hidden File Input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -206,7 +221,7 @@ export function SourceViewer({
       />
 
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#2E3033] flex items-center justify-between gap-3">
+      <div className="px-4 py-3 border-b border-[#2E3033] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 shrink-0">
           <FigmaIcon name="file" className="w-4 h-4 text-[#9AA0A6]" />
           <span className="text-xs font-semibold uppercase tracking-wider text-[#E3E3E3] whitespace-nowrap">
@@ -272,7 +287,7 @@ export function SourceViewer({
               onChangeRequest(e.target.value);
               setUploadedFilename(null);
             }}
-            placeholder="Paste an unstructured WhatsApp, Slack, or email client request here — or drop a .docx, .pdf, or .md file..."
+            placeholder="Paste any freelance inquiry (dev, video, design, copywriting, events) — or drop a .docx, .pdf, or .md file..."
             className="w-full h-full min-h-[260px] bg-transparent text-sm leading-relaxed text-[#E3E3E3] placeholder:text-[#6E7277] resize-none focus:outline-none"
           />
         ) : (
@@ -300,12 +315,25 @@ export function SourceViewer({
           type="button"
           onClick={onAnalyze}
           disabled={isAnalyzing || !rawRequest.trim()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-[#E3E3E3] hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed text-[#131314] transition-colors"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-[#E3E3E3] hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed text-[#131314] transition-colors whitespace-nowrap"
         >
           <FigmaIcon name="star" className="w-3.5 h-3.5" />
           {isAnalyzing ? 'Auditing...' : 'Run Virtual Review'}
         </button>
       </div>
+
+      {activeTooltip && (
+        <div
+          role="tooltip"
+          style={{ top: activeTooltip.y, left: activeTooltip.x }}
+          className="fixed z-50 w-72 rounded-xl border border-[#44474A] bg-[#262729] p-3 shadow-2xl pointer-events-none"
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F6AD55] mb-1">
+            {activeTooltip.roleTitle}
+          </div>
+          <div className="text-xs text-[#E3E3E3] leading-relaxed">{activeTooltip.reason}</div>
+        </div>
+      )}
     </div>
   );
 }
