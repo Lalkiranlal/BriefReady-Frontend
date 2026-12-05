@@ -279,7 +279,10 @@ export function SourceViewer({
       )}
 
       {/* Body */}
-      <div className="flex-1 p-4 overflow-y-auto min-h-[240px]">
+      <div
+        onScroll={() => setActiveTooltip(null)}
+        className="flex-1 p-4 overflow-y-auto min-h-[240px]"
+      >
         {viewMode === 'edit' ? (
           <textarea
             value={rawRequest}
