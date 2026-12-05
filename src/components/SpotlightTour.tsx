@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 
-interface TourStep {
+export interface TourStep {
   target: string;
   title: string;
   story: string;
   placement: 'right' | 'bottom' | 'left';
 }
 
-const TOUR_STEPS: TourStep[] = [
+export const WORKSPACE_TOUR_STEPS: TourStep[] = [
   {
     target: 'source-pane',
     title: '1 · Paste or Upload Any Brief',
@@ -40,15 +40,77 @@ const TOUR_STEPS: TourStep[] = [
   },
 ];
 
+export const ANALYSIS_TOUR_STEPS: TourStep[] = [
+  {
+    target: 'lenses-bar',
+    title: '1 · 5 Specialist Lenses',
+    story:
+      'Toggle any of the 4 craft-adapted specialists or the Roadblocker Finder to filter findings, tasks, and questions.',
+    placement: 'bottom',
+  },
+  {
+    target: 'readiness-pill',
+    title: '2 · Scope Readiness Score',
+    story:
+      'A deterministic 0–100% clarity gauge showing how safe it is to quote or start work based on confirmed evidence.',
+    placement: 'bottom',
+  },
+  {
+    target: 'roadblocker-radar',
+    title: '3 · Roadblocker Radar',
+    story:
+      'Surfaces critical-path blockers that will stall delivery. Click any blocker to jump straight to its unblocking question.',
+    placement: 'left',
+  },
+  {
+    target: 'tab-audit',
+    title: '4 · Scope Audit',
+    story:
+      'Inspect 7-dimension findings backed by verbatim client quotes. Click any finding to highlight its exact phrase on the left.',
+    placement: 'left',
+  },
+  {
+    target: 'tab-plan',
+    title: '5 · AI Project Plan',
+    story:
+      'Separates Ready-to-Start tasks from [BLOCKED] tasks that stay gated until the client answers the prerequisite question.',
+    placement: 'left',
+  },
+  {
+    target: 'tab-questions',
+    title: '6 · Client Questions',
+    story:
+      'Prioritized P1, P2, and P3 follow-up questions formatted and ready to copy for Email or Chat / WhatsApp.',
+    placement: 'left',
+  },
+  {
+    target: 'tab-brief',
+    title: '7 · Editable Brief',
+    story:
+      'Refine project details inline and check off confirmed deliverables once client answers are locked in.',
+    placement: 'left',
+  },
+];
+
 interface SpotlightTourProps {
+  steps?: TourStep[];
+  onStepChange?: (step: TourStep) => void;
   onFinish: () => void;
 }
 
-export function SpotlightTour({ onFinish }: SpotlightTourProps) {
+export function SpotlightTour({
+  steps = WORKSPACE_TOUR_STEPS,
+  onStepChange,
+  onFinish,
+}: SpotlightTourProps) {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
 
-  const current = TOUR_STEPS[stepIdx];
+  const current = steps[stepIdx] ?? steps[0];
+
+  useEffect(() => {
+    onStepChange?.(current);
+  }, [current, onStepChange]);
 
   useEffect(() => {
     const updateRect = () => {
@@ -61,9 +123,11 @@ export function SpotlightTour({ onFinish }: SpotlightTourProps) {
     };
 
     updateRect();
+    const retry = setTimeout(updateRect, 80);
     window.addEventListener('resize', updateRect);
     window.addEventListener('scroll', updateRect, true);
     return () => {
+      clearTimeout(retry);
       window.removeEventListener('resize', updateRect);
       window.removeEventListener('scroll', updateRect, true);
     };
@@ -93,7 +157,7 @@ export function SpotlightTour({ onFinish }: SpotlightTourProps) {
     cardLeft = Math.min(window.innerWidth - cardWidth - 16, Math.max(16, left));
   }
 
-  const isLast = stepIdx === TOUR_STEPS.length - 1;
+  const isLast = stepIdx === steps.length - 1;
 
   return (
     <div className="fixed inset-0 z-50 pointer-events-auto">
@@ -118,7 +182,7 @@ export function SpotlightTour({ onFinish }: SpotlightTourProps) {
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold text-[#E3E3E3]">{current.title}</span>
             <span className="text-[10px] font-mono text-[#6E7277]">
-              {stepIdx + 1}/{TOUR_STEPS.length}
+              {stepIdx + 1}/{steps.length}
             </span>
           </div>
 

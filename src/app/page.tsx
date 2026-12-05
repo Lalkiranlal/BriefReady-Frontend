@@ -12,7 +12,7 @@ import {
 import { getApiUrl } from '@/lib/api';
 import { BriefReadyLoader, BriefReadyLogo } from '@/components/BriefReadyLogo';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
-import { SpotlightTour } from '@/components/SpotlightTour';
+import { ANALYSIS_TOUR_STEPS, SpotlightTour, type TourStep } from '@/components/SpotlightTour';
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon';
 import { AppDrawer, type AuditHistoryItem, type ProviderPreference } from '@/components/AppDrawer';
 import { SourceViewer } from '@/components/SourceViewer';
@@ -30,6 +30,7 @@ export default function HomePage() {
   const [hasOnboarded, setHasOnboarded] = useState(false);
   const [onboardingInitialStep, setOnboardingInitialStep] = useState<0 | 1 | 2>(0);
   const [showTour, setShowTour] = useState(false);
+  const [showAnalysisTour, setShowAnalysisTour] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [rawRequest, setRawRequest] = useState<string>('');
   const [sampleId, setSampleId] = useState<string | undefined>(undefined);
@@ -156,6 +157,12 @@ export default function HomePage() {
       };
       setHistory((prev) => [newEntry, ...prev]);
       setActiveHistoryId(itemId);
+
+      if (window.localStorage.getItem('briefready_analysis_tour_done') !== 'true') {
+        setShowTour(false);
+        setActiveTab('audit');
+        setShowAnalysisTour(true);
+      }
     } catch {
       setError('Network error while contacting /api/analyze.');
     } finally {
@@ -238,6 +245,7 @@ export default function HomePage() {
         onReplayOnboarding={() => {
           window.localStorage.removeItem('briefready_onboarded');
           window.localStorage.removeItem('briefready_tour_done');
+          window.localStorage.removeItem('briefready_analysis_tour_done');
           window.sessionStorage.removeItem('briefready_guest_session');
           window.sessionStorage.removeItem('briefready_onboarding_step');
           setOnboardingInitialStep(0);
@@ -270,15 +278,20 @@ export default function HomePage() {
             </div>
 
             {activeLenses.length > 0 && (
-              <TeamProfileToggles
-                lenses={activeLenses}
-                enabledLensIds={enabledLensIds}
-                onToggleLens={handleToggleLens}
-              />
+              <div data-tour="lenses-bar">
+                <TeamProfileToggles
+                  lenses={activeLenses}
+                  enabledLensIds={enabledLensIds}
+                  onToggleLens={handleToggleLens}
+                />
+              </div>
             )}
 
             {analysis && (
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]">
+              <div
+                data-tour="readiness-pill"
+                className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]"
+              >
                 <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
                 <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
                   {analysis.readinessScore}%
@@ -339,12 +352,14 @@ export default function HomePage() {
               </div>
             ) : (
               <div className="flex flex-col gap-4 animate-br-fade-in">
-                <RoadblockerRadar
-                  roadblockers={analysis.roadblockers}
-                  lenses={activeLenses}
-                  enabledLensIds={enabledLensIds}
-                  onJumpToQuestion={handleJumpToQuestion}
-                />
+                <div data-tour="roadblocker-radar">
+                  <RoadblockerRadar
+                    roadblockers={analysis.roadblockers}
+                    lenses={activeLenses}
+                    enabledLensIds={enabledLensIds}
+                    onJumpToQuestion={handleJumpToQuestion}
+                  />
+                </div>
 
                 {/* Minimalistic Tab Bar */}
                 <div className="flex items-center gap-1 border-b border-[#2E3033] overflow-x-auto">
@@ -379,7 +394,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Active Tab Panel */}
-                <div className="pb-8">
+                <div data-tour={`tab-${activeTab}`} className="pb-8">
                   {activeTab === 'audit' && (
                     <ScopeAuditTab
                       items={analysis.auditItems}
@@ -417,11 +432,28 @@ export default function HomePage() {
         </main>
       </div>
 
-      {showTour && (
+      {showTour && !showAnalysisTour && (
         <SpotlightTour
           onFinish={() => {
             window.localStorage.setItem('briefready_tour_done', 'true');
             setShowTour(false);
+          }}
+        />
+      )}
+
+      {showAnalysisTour && analysis && (
+        <SpotlightTour
+          steps={ANALYSIS_TOUR_STEPS}
+          onStepChange={(step: TourStep) => {
+            if (step.target === 'tab-audit') setActiveTab('audit');
+            if (step.target === 'tab-plan') setActiveTab('plan');
+            if (step.target === 'tab-questions') setActiveTab('questions');
+            if (step.target === 'tab-brief') setActiveTab('brief');
+          }}
+          onFinish={() => {
+            window.localStorage.setItem('briefready_analysis_tour_done', 'true');
+            setActiveTab('audit');
+            setShowAnalysisTour(false);
           }}
         />
       )}
