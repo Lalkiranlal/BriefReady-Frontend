@@ -16,7 +16,6 @@ import { ANALYSIS_TOUR_STEPS, SpotlightTour, type TourStep } from '@/components/
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon';
 import { AppDrawer, type AuditHistoryItem, type ProviderPreference } from '@/components/AppDrawer';
 import { SourceViewer } from '@/components/SourceViewer';
-import { TeamProfileToggles } from '@/components/RoleLensBar';
 import { RoadblockerRadar } from '@/components/RoadblockerRadar';
 import { ScopeAuditTab } from '@/components/ScopeAuditTab';
 import { ProjectPlanTab } from '@/components/ProjectPlanTab';
@@ -93,16 +92,6 @@ export default function HomePage() {
       unsub();
     };
   }, []);
-
-  const handleToggleLens = (lensId: string) => {
-    setEnabledLensIds((prev) => {
-      if (prev.includes(lensId)) {
-        if (prev.length === 1) return prev;
-        return prev.filter((id) => id !== lensId);
-      }
-      return [...prev, lensId];
-    });
-  };
 
   const handleNewAudit = () => {
     setRawRequest('');
@@ -272,20 +261,8 @@ export default function HomePage() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Minimalistic Top Bar */}
         <header className="border-b border-[#2E3033] bg-[#131314]/90 backdrop-blur sticky top-0 z-20">
-          <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <BriefReadyLogo className="h-7 w-auto" />
-            </div>
-
-            {activeLenses.length > 0 && (
-              <div data-tour="lenses-bar">
-                <TeamProfileToggles
-                  lenses={activeLenses}
-                  enabledLensIds={enabledLensIds}
-                  onToggleLens={handleToggleLens}
-                />
-              </div>
-            )}
+          <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex items-center justify-between gap-4">
+            <BriefReadyLogo className="h-7 w-auto" />
 
             {analysis && (
               <div
@@ -422,7 +399,10 @@ export default function HomePage() {
                   {activeTab === 'brief' && (
                     <EditableBriefTab
                       brief={analysis.brief}
+                      questions={analysis.questions}
                       onChangeBrief={handleBriefChange}
+                      onRefreshWithAI={handleAnalyze}
+                      isRefreshing={isAnalyzing}
                     />
                   )}
                 </div>

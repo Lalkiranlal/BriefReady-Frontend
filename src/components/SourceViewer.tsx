@@ -97,21 +97,28 @@ export function SourceViewer({
   const markRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const prevHasAnalysisRef = useRef<boolean>(hasAnalysis);
 
   useEffect(() => {
-    if (hasAnalysis) {
+    const prev = prevHasAnalysisRef.current;
+    prevHasAnalysisRef.current = hasAnalysis;
+
+    if (hasAnalysis && !prev) {
       setViewMode('evidence');
       setEditSubMode('inline');
       setResolvedIds([]);
-    } else {
+    } else if (!hasAnalysis && prev) {
       setViewMode('edit');
       setEditSubMode('raw');
       setUserSelection(null);
       setResolvedIds([]);
-      if (!rawRequest) {
-        setUploadedFilename(null);
-        setUploadError(null);
-      }
+    }
+  }, [hasAnalysis]);
+
+  useEffect(() => {
+    if (!hasAnalysis && !rawRequest) {
+      setUploadedFilename(null);
+      setUploadError(null);
     }
   }, [hasAnalysis, rawRequest]);
 
@@ -757,12 +764,12 @@ export function SourceViewer({
       </div>
 
       {/* Action Footer */}
-      <div className="px-4 py-3 border-t border-[#2E3033] bg-[#131314]/40 flex items-center justify-between gap-3">
+      <div className="px-4 py-2.5 border-t border-[#2E3033] bg-[#131314]/40 flex items-center justify-between gap-3">
         <span className="text-[11px] text-[#6E7277] truncate">
           {uploadedFilename ? (
             <span className="font-mono text-[#9AA0A6]">{uploadedFilename}</span>
           ) : (
-            'Zero-Assumption · .docx / .pdf / .md'
+            '.docx · .pdf · .md'
           )}
         </span>
         <button

@@ -1,8 +1,9 @@
 'use client';
 
-import { ArrowUpRight } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { FigmaIcon } from './FigmaIcon';
-import { getLensById, type DynamicRoleLens, type RoadblockerAlert } from '@/types/brief';
+import { type DynamicRoleLens, type RoadblockerAlert } from '@/types/brief';
 
 interface RoadblockerRadarProps {
   roadblockers: RoadblockerAlert[];
@@ -17,6 +18,8 @@ export function RoadblockerRadar({
   enabledLensIds,
   onJumpToQuestion,
 }: RoadblockerRadarProps) {
+  const [collapsed, setCollapsed] = useState(false);
+
   const roadblockerLens = lenses.find((l) => l.isRoadblocker || l.id.includes('ROADBLOCKER'));
   if (roadblockerLens && !enabledLensIds.includes(roadblockerLens.id)) {
     return null;
@@ -26,67 +29,63 @@ export function RoadblockerRadar({
   }
 
   return (
-    <section className="rounded-xl border border-[#F87171]/25 bg-[#1E1F20] p-4">
-      <div className="flex items-center justify-between gap-2 mb-3">
+    <section className="rounded-xl border border-[#2E3033] bg-[#1E1F20] px-4 py-3">
+      <button
+        type="button"
+        onClick={() => setCollapsed((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
         <div className="flex items-center gap-2">
-          <FigmaIcon name="alarm" className="w-4 h-4 text-[#F87171]" />
+          <FigmaIcon name="alarm" className="w-3.5 h-3.5 text-[#F87171]" />
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#E3E3E3]">
             Roadblocker Radar
           </h2>
+          <span className="text-[11px] font-mono text-[#9AA0A6]">· {roadblockers.length}</span>
         </div>
-        <span className="text-[11px] text-[#9AA0A6]">
-          {roadblockers.length} critical {roadblockers.length === 1 ? 'blocker' : 'blockers'}
+        <span className="text-[#6E7277] hover:text-[#E3E3E3] transition-colors">
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </span>
-      </div>
+      </button>
 
-      <div className="grid grid-cols-1 gap-2.5">
-        {roadblockers.map((blocker, idx) => (
-          <div
-            key={`${blocker.title}-${idx}`}
-            className="rounded-lg border border-[#2E3033] bg-[#131314]/70 p-3 flex flex-col gap-2"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase ${
-                    blocker.severity === 'HIGH'
-                      ? 'bg-[#F87171]/15 text-[#F87171] border border-[#F87171]/30'
-                      : 'bg-[#F6AD55]/15 text-[#F6AD55] border border-[#F6AD55]/30'
-                  }`}
-                >
-                  {blocker.severity}
-                </span>
-                <span className="text-sm font-medium text-[#E3E3E3]">{blocker.title}</span>
+      {!collapsed && (
+        <div className="mt-3 divide-y divide-[#2E3033] rounded-lg border border-[#2E3033] bg-[#131314]/60">
+          {roadblockers.map((blocker, idx) => (
+            <div
+              key={`${blocker.title}-${idx}`}
+              className="px-3 py-2.5 flex items-start justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase shrink-0 ${
+                      blocker.severity === 'HIGH'
+                        ? 'bg-[#F87171]/15 text-[#F87171]'
+                        : 'bg-[#F6AD55]/15 text-[#F6AD55]'
+                    }`}
+                  >
+                    {blocker.severity}
+                  </span>
+                  <span className="text-xs font-medium text-[#E3E3E3] truncate">
+                    {blocker.title}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#9AA0A6] leading-snug">{blocker.whyItStallsWork}</p>
               </div>
 
               {blocker.unblockingQuestionId && (
                 <button
                   type="button"
                   onClick={() => onJumpToQuestion(blocker.unblockingQuestionId)}
-                  className="shrink-0 inline-flex items-center gap-1 text-xs text-[#8AB4F8] hover:text-[#AECBFA] transition-colors"
+                  className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#E3E3E3] hover:text-white bg-[#262729] hover:bg-[#2E3033] border border-[#3C3E42] px-2 py-1 rounded-md transition-colors cursor-pointer"
                 >
-                  <span>Unlock ({blocker.unblockingQuestionId.toUpperCase()})</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>{blocker.unblockingQuestionId.toUpperCase()}</span>
+                  <ArrowUpRight className="w-3 h-3" />
                 </button>
               )}
             </div>
-
-            <p className="text-xs text-[#9AA0A6] leading-relaxed">{blocker.whyItStallsWork}</p>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#6E7277]">Stalls:</span>
-              {blocker.blockedLensIds.map((id) => (
-                <span
-                  key={id}
-                  className="px-1.5 py-0.5 rounded text-[10px] border bg-[#262729] text-[#E3E3E3] border-[#3C3E42]"
-                >
-                  {getLensById(lenses, id).shortTitle}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
