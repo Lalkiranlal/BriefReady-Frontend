@@ -1,13 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const DEFAULT_BACKEND = 'https://briefready-backend.onrender.com';
-
 async function proxyRequest(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  const configuredBackend = process.env.BACKEND_URL?.trim();
+  const backendBase = (
+    configuredBackend ||
+    (process.env.NODE_ENV !== 'production' ? 'http://localhost:4000' : '')
+  ).replace(/\/+$/, '');
+
+  if (!backendBase) {
+    return NextResponse.json(
+      { error: 'BACKEND_URL environment variable is not configured.' },
+      { status: 503 }
+    );
+  }
+
   const { path } = await context.params;
-  const backendBase = (process.env.BACKEND_URL || DEFAULT_BACKEND).replace(/\/+$/, '');
   const targetUrl = `${backendBase}/api/${path.join('/')}`;
 
   const headers = new Headers();
