@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
 import {
-  DOMAIN_OPTIONS,
   type AnalysisResponse,
   type DomainPreset,
   type DynamicRoleLens,
@@ -188,8 +187,6 @@ export default function HomePage() {
           : 'text-[#F87171]';
 
   const activeLenses: DynamicRoleLens[] = analysis?.activeLenses ?? [];
-  const selectedDomainLabel =
-    DOMAIN_OPTIONS.find((d) => d.value === domainMode)?.label ?? 'Auto-Detect';
   const isDomainLocked = Boolean(analysis) || isAnalyzing;
 
   if (isBooting) {
@@ -270,38 +267,6 @@ export default function HomePage() {
           <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <BriefReadyLogo className="h-7 w-auto" />
-
-              {/* Domain Status / Pre-Audit Selector */}
-              <div data-tour="domain-chip">
-                {isDomainLocked ? (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1F20] border border-[#2E3033] text-xs">
-                    <span className="text-[#6E7277]">Domain:</span>
-                    <span className="text-[#E3E3E3] font-medium">
-                      {analysis ? analysis.detectedDomain : selectedDomainLabel}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1F20] border border-[#2E3033] text-xs">
-                    <span className="text-[#6E7277]">Domain:</span>
-                    <select
-                      aria-label="Select freelance domain"
-                      value={domainMode}
-                      onChange={(e) => setDomainMode(e.target.value as DomainPreset)}
-                      className="bg-transparent text-[#E3E3E3] font-medium focus:outline-none cursor-pointer"
-                    >
-                      {DOMAIN_OPTIONS.map((opt) => (
-                        <option
-                          key={opt.value}
-                          value={opt.value}
-                          className="bg-[#1E1F20] text-[#E3E3E3]"
-                        >
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
             </div>
 
             {activeLenses.length > 0 && (

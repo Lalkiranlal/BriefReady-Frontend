@@ -159,9 +159,10 @@ export function AppDrawer({
       <div className="relative p-2 border-t border-[#2E3033]">
         <button
           type="button"
+          data-tour="settings-trigger"
           onClick={() => setSettingsOpen((v) => !v)}
           title="Settings"
-          className={`w-full h-9 px-2.5 rounded-lg flex items-center gap-3 transition-colors ${
+          className={`w-full h-9 px-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer ${
             settingsOpen
               ? 'bg-[#262729] text-[#E3E3E3]'
               : 'text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-[#262729]'
@@ -173,7 +174,7 @@ export function AppDrawer({
 
         {/* Settings Popover */}
         {settingsOpen && (
-          <div className="absolute left-full bottom-2 ml-2 w-80 rounded-xl border border-[#3C3E42] bg-[#1E1F20] p-4 shadow-2xl z-50 animate-br-fade-in">
+          <div className="absolute left-full bottom-2 ml-2 w-80 rounded-xl border border-[#3C3E42] bg-[#1E1F20] p-4 shadow-2xl z-50 animate-br-step-forward">
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#E3E3E3]">
                 Audit Settings

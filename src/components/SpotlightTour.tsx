@@ -18,11 +18,11 @@ const TOUR_STEPS: TourStep[] = [
     placement: 'right',
   },
   {
-    target: 'domain-chip',
-    title: '2 · Adaptive Domain Detection',
+    target: 'settings-trigger',
+    title: '2 · Domain & Audit Settings',
     story:
-      'Auto-Detects your freelance vertical (Dev, Video, Brand Design, Copywriting, Events) or lets you lock one before auditing.',
-    placement: 'bottom',
+      'Open Settings to choose your Domain Detection Mode (Auto-Detect or a locked vertical) and switch AI provider failover.',
+    placement: 'right',
   },
   {
     target: 'review-pane',
@@ -112,39 +112,41 @@ export function SpotlightTour({ onFinish }: SpotlightTourProps) {
       {/* Minimalistic floating story card */}
       <div
         style={{ top: cardTop, left: cardLeft, width: cardWidth }}
-        className="fixed rounded-xl border border-[#3C3E42] bg-[#1E1F20] p-4 shadow-2xl transition-all duration-300 ease-out animate-br-fade-in"
+        className="fixed rounded-xl border border-[#3C3E42] bg-[#1E1F20] p-4 shadow-2xl transition-all duration-300 ease-out"
       >
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-[#E3E3E3]">{current.title}</span>
-          <span className="text-[10px] font-mono text-[#6E7277]">
-            {stepIdx + 1}/{TOUR_STEPS.length}
-          </span>
-        </div>
+        <div key={stepIdx} className="animate-br-step-forward">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-semibold text-[#E3E3E3]">{current.title}</span>
+            <span className="text-[10px] font-mono text-[#6E7277]">
+              {stepIdx + 1}/{TOUR_STEPS.length}
+            </span>
+          </div>
 
-        <p className="text-xs text-[#9AA0A6] leading-relaxed mb-4">{current.story}</p>
+          <p className="text-xs text-[#9AA0A6] leading-relaxed mb-4">{current.story}</p>
 
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onFinish}
-            className="text-xs text-[#6E7277] hover:text-[#E3E3E3] transition-colors"
-          >
-            Skip
-          </button>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onFinish}
+              className="text-xs text-[#6E7277] hover:text-[#E3E3E3] transition-colors cursor-pointer"
+            >
+              Skip
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (isLast) {
-                onFinish();
-              } else {
-                setStepIdx((i) => i + 1);
-              }
-            }}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-colors"
-          >
-            {isLast ? 'Done' : 'Next →'}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (isLast) {
+                  onFinish();
+                } else {
+                  setStepIdx((i) => i + 1);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-all active:scale-[0.98] cursor-pointer"
+            >
+              {isLast ? 'Done' : 'Next →'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
