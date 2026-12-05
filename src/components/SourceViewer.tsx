@@ -624,8 +624,8 @@ export function SourceViewer({
         </div>
       )}
 
-      {/* Common Edit Toolbar (always available in Edit mode for exporting & toggling inline suggestions) */}
-      {viewMode === 'edit' && (
+      {/* Edit Toolbar (only shown after analysis so initial input stays clean) */}
+      {viewMode === 'edit' && hasAnalysis && (
         <div className="px-4 py-2 border-b border-[#2E3033] bg-[#161719] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {hasAnalysis && pendingSuggestions.length > 0 && (
