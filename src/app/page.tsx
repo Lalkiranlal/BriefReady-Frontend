@@ -10,6 +10,7 @@ import {
   type DynamicRoleLens,
   type EditableBrief,
 } from '@/types/brief';
+import { getApiUrl } from '@/lib/api';
 import { BriefReadyLoader, BriefReadyLogo } from '@/components/BriefReadyLogo';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { SpotlightTour } from '@/components/SpotlightTour';
@@ -105,8 +106,7 @@ export default function HomePage() {
     setFocusedQuestionId(null);
 
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-      const res = await fetch(`${apiBase}/api/analyze`, {
+      const res = await fetch(getApiUrl('/api/analyze'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rawRequest, domainMode, providerPreference, sampleId }),

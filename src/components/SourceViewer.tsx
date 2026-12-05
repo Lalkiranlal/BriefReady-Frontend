@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { getApiUrl } from '@/lib/api';
 import { FigmaIcon } from './FigmaIcon';
 import { getLensById, type DynamicRoleLens, type VagueTermHighlight } from '@/types/brief';
 
@@ -69,8 +70,7 @@ export function SourceViewer({
       const formData = new FormData();
       formData.append('file', file);
 
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-      const res = await fetch(`${apiBase}/api/parse-document`, {
+      const res = await fetch(getApiUrl('/api/parse-document'), {
         method: 'POST',
         body: formData,
       });
