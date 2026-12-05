@@ -350,9 +350,9 @@ export function SourceViewer({
       nodes.push(
         <span
           key={`chip-${sp.suggestion.id}`}
-          className="inline-flex flex-wrap items-center gap-2 mx-1.5 my-0.5 px-2.5 py-1 rounded-lg bg-[#10A37F]/12 border border-[#10A37F]/45 text-xs text-[#E3E3E3] align-baseline shadow-sm"
+          className="inline-flex flex-wrap items-center gap-2 mx-1.5 my-0.5 px-2.5 py-1 rounded-lg bg-[#262729] border border-[#52565C] text-xs text-[#E3E3E3] align-baseline shadow-md"
         >
-          <span className="text-[#B9F5D2] font-mono">+ {sp.suggestion.insertText}</span>
+          <span className="text-[#E3E3E3] font-mono">+ {sp.suggestion.insertText}</span>
           <button
             type="button"
             onClick={() => applySuggestion(sp.suggestion)}
@@ -390,7 +390,7 @@ export function SourceViewer({
               {missingClarifications.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start justify-between gap-3 px-3 py-2.5 rounded-lg bg-[#10A37F]/10 border border-[#10A37F]/40 text-xs"
+                  className="flex items-start justify-between gap-3 px-3 py-2.5 rounded-lg bg-[#262729] border border-[#44474A] text-xs"
                 >
                   <span className="text-[#E3E3E3] leading-relaxed font-mono">
                     + {item.insertText}
@@ -476,7 +476,7 @@ export function SourceViewer({
               className={
                 isUser
                   ? 'bg-[#262729] text-[#E3E3E3] px-1 py-0.5 rounded border border-[#9AA0A6]'
-                  : 'bg-[#10A37F]/25 text-[#FFFFFF] px-1 py-0.5 rounded border border-[#10A37F]/70 ring-1 ring-[#10A37F]/40'
+                  : 'bg-[#E3E3E3]/20 text-[#FFFFFF] px-1 py-0.5 rounded border border-[#E3E3E3]/70 ring-1 ring-[#E3E3E3]/30'
               }
             >
               {match}
