@@ -32,6 +32,34 @@ interface InlineSuggestion {
   insertText: string;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findQuoteSpan(source: string, rawPhrase: string): { start: number; end: number } | null {
+  const cleaned = rawPhrase
+    .trim()
+    .replace(/^[“"']+|[”"']+$/g, '')
+    .replace(/^\.\.\.|\.\.\.$/g, '')
+    .trim();
+  if (!cleaned) return null;
+
+  const exactIdx = source.toLowerCase().indexOf(cleaned.toLowerCase());
+  if (exactIdx !== -1) {
+    return { start: exactIdx, end: exactIdx + cleaned.length };
+  }
+
+  const tokens = cleaned.split(/\s+/).filter(Boolean).map(escapeRegExp);
+  if (tokens.length === 0) return null;
+  const pattern = new RegExp(tokens.join('\\s+'), 'i');
+  const match = pattern.exec(source);
+  if (match && typeof match.index === 'number') {
+    return { start: match.index, end: match.index + match[0].length };
+  }
+
+  return null;
+}
+
 export function SourceViewer({
   rawRequest,
   onChangeRequest,
@@ -88,12 +116,15 @@ export function SourceViewer({
   }, [hasAnalysis, rawRequest]);
 
   useEffect(() => {
-    if (highlightedQuote && viewMode !== 'evidence') {
+    if (!highlightedQuote) return;
+    setUserSelection(null);
+    if (viewMode !== 'evidence') {
       setViewMode('evidence');
     }
-    if (highlightedQuote && markRef.current) {
-      markRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const raf = requestAnimationFrame(() => {
+      markRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [highlightedQuote, viewMode]);
 
   const handleFileUpload = async (file: File) => {
@@ -218,13 +249,13 @@ export function SourceViewer({
   const applySuggestion = (item: InlineSuggestion) => {
     let next = rawRequest;
     if (item.kind === 'clarify' && item.targetPhrase) {
-      const idx = next.toLowerCase().indexOf(item.targetPhrase.toLowerCase());
-      if (idx !== -1) {
-        const original = next.slice(idx, idx + item.targetPhrase.length);
+      const span = findQuoteSpan(next, item.targetPhrase);
+      if (span) {
+        const original = next.slice(span.start, span.end);
         next =
-          next.slice(0, idx) +
+          next.slice(0, span.start) +
           `${original} ${item.insertText}` +
-          next.slice(idx + item.targetPhrase.length);
+          next.slice(span.end);
       } else {
         next = `${next.trimEnd()}\n${item.insertText}`;
       }
@@ -247,13 +278,13 @@ export function SourceViewer({
     const missingLines: string[] = [];
     for (const item of pendingSuggestions) {
       if (item.kind === 'clarify' && item.targetPhrase) {
-        const idx = next.toLowerCase().indexOf(item.targetPhrase.toLowerCase());
-        if (idx !== -1) {
-          const original = next.slice(idx, idx + item.targetPhrase.length);
+        const span = findQuoteSpan(next, item.targetPhrase);
+        if (span) {
+          const original = next.slice(span.start, span.end);
           next =
-            next.slice(0, idx) +
+            next.slice(0, span.start) +
             `${original} ${item.insertText}` +
-            next.slice(idx + item.targetPhrase.length);
+            next.slice(span.end);
           continue;
         }
       }
@@ -287,17 +318,14 @@ export function SourceViewer({
     // Locate non-overlapping positions of each vague phrase inside rawRequest
     type Span = { start: number; end: number; suggestion: InlineSuggestion };
     const spans: Span[] = [];
-    const lower = rawRequest.toLowerCase();
 
     for (const sug of inlineClarifications) {
       if (!sug.targetPhrase) continue;
-      const idx = lower.indexOf(sug.targetPhrase.toLowerCase());
-      if (idx !== -1) {
-        const overlaps = spans.some(
-          (sp) => !(idx + sug.targetPhrase!.length <= sp.start || idx >= sp.end)
-        );
+      const span = findQuoteSpan(rawRequest, sug.targetPhrase);
+      if (span) {
+        const overlaps = spans.some((sp) => !(span.end <= sp.start || span.start >= sp.end));
         if (!overlaps) {
-          spans.push({ start: idx, end: idx + sug.targetPhrase.length, suggestion: sug });
+          spans.push({ start: span.start, end: span.end, suggestion: sug });
         }
       }
     }
@@ -312,27 +340,30 @@ export function SourceViewer({
         nodes.push(rawRequest.slice(cursor, sp.start));
       }
       nodes.push(
-        <span key={`phrase-${sp.suggestion.id}`} className="bg-[#262729] text-[#E3E3E3] px-1 rounded">
+        <span
+          key={`phrase-${sp.suggestion.id}`}
+          className="bg-[#F6AD55]/15 text-[#F6AD55] border-b border-dashed border-[#F6AD55]/70 px-1 rounded-sm"
+        >
           {rawRequest.slice(sp.start, sp.end)}
         </span>
       );
       nodes.push(
         <span
           key={`chip-${sp.suggestion.id}`}
-          className="inline-flex flex-wrap items-center gap-1.5 mx-1.5 my-0.5 px-2 py-0.5 rounded-md bg-[#262729] border border-[#3C3E42] text-xs text-[#D1D5DB] align-baseline"
+          className="inline-flex flex-wrap items-center gap-2 mx-1.5 my-0.5 px-2.5 py-1 rounded-lg bg-[#10A37F]/12 border border-[#10A37F]/45 text-xs text-[#E3E3E3] align-baseline shadow-sm"
         >
-          <span className="text-[#9AA0A6] font-mono">+ {sp.suggestion.insertText}</span>
+          <span className="text-[#B9F5D2] font-mono">+ {sp.suggestion.insertText}</span>
           <button
             type="button"
             onClick={() => applySuggestion(sp.suggestion)}
-            className="px-1.5 py-0.5 rounded bg-[#36383C] hover:bg-[#46494E] text-[#E3E3E3] text-[10px] font-medium transition-colors"
+            className="px-2 py-0.5 rounded-md bg-[#E3E3E3] hover:bg-white text-[#131314] text-[11px] font-semibold transition-colors cursor-pointer"
           >
             Insert ↵
           </button>
           <button
             type="button"
             onClick={() => setResolvedIds((prev) => [...prev, sp.suggestion.id])}
-            className="text-[#6E7277] hover:text-[#E3E3E3] text-[11px] leading-none px-0.5"
+            className="text-[#9AA0A6] hover:text-[#E3E3E3] text-xs leading-none px-1 cursor-pointer"
             title="Dismiss suggestion"
           >
             ×
@@ -359,23 +390,23 @@ export function SourceViewer({
               {missingClarifications.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start justify-between gap-2.5 px-3 py-2 rounded-lg bg-[#262729] border border-[#3C3E42] text-xs"
+                  className="flex items-start justify-between gap-3 px-3 py-2.5 rounded-lg bg-[#10A37F]/10 border border-[#10A37F]/40 text-xs"
                 >
-                  <span className="text-[#D1D5DB] leading-relaxed font-mono">
-                    {item.insertText}
+                  <span className="text-[#E3E3E3] leading-relaxed font-mono">
+                    + {item.insertText}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                     <button
                       type="button"
                       onClick={() => applySuggestion(item)}
-                      className="px-2 py-0.5 rounded bg-[#36383C] hover:bg-[#46494E] text-[#E3E3E3] text-[10px] font-medium transition-colors"
+                      className="px-2.5 py-1 rounded-md bg-[#E3E3E3] hover:bg-white text-[#131314] text-[11px] font-semibold transition-colors cursor-pointer"
                     >
                       Insert ↵
                     </button>
                     <button
                       type="button"
                       onClick={() => setResolvedIds((prev) => [...prev, item.id])}
-                      className="text-[#6E7277] hover:text-[#E3E3E3] text-xs px-1"
+                      className="text-[#9AA0A6] hover:text-[#E3E3E3] text-xs px-1 cursor-pointer"
                       title="Dismiss suggestion"
                     >
                       ×
@@ -431,11 +462,11 @@ export function SourceViewer({
     const targetPhrase = userSelection?.text || highlightedQuote?.trim() || null;
 
     if (targetPhrase) {
-      const idx = rawRequest.toLowerCase().indexOf(targetPhrase.toLowerCase());
-      if (idx !== -1) {
-        const before = rawRequest.slice(0, idx);
-        const match = rawRequest.slice(idx, idx + targetPhrase.length);
-        const after = rawRequest.slice(idx + targetPhrase.length);
+      const span = findQuoteSpan(rawRequest, targetPhrase);
+      if (span) {
+        const before = rawRequest.slice(0, span.start);
+        const match = rawRequest.slice(span.start, span.end);
+        const after = rawRequest.slice(span.end);
         const isUser = Boolean(userSelection?.text);
         return (
           <div className="text-sm leading-relaxed text-[#E3E3E3] whitespace-pre-wrap font-normal">
@@ -445,7 +476,7 @@ export function SourceViewer({
               className={
                 isUser
                   ? 'bg-[#262729] text-[#E3E3E3] px-1 py-0.5 rounded border border-[#9AA0A6]'
-                  : 'bg-[#8AB4F8]/25 text-[#E3E3E3] px-1 py-0.5 rounded border border-[#8AB4F8]/50'
+                  : 'bg-[#10A37F]/25 text-[#FFFFFF] px-1 py-0.5 rounded border border-[#10A37F]/70 ring-1 ring-[#10A37F]/40'
               }
             >
               {match}
@@ -469,13 +500,11 @@ export function SourceViewer({
     const lower = rawRequest.toLowerCase();
 
     for (const term of vagueTerms) {
-      const idx = lower.indexOf(term.phrase.toLowerCase());
-      if (idx !== -1) {
-        const overlaps = spans.some(
-          (s) => !(idx + term.phrase.length <= s.start || idx >= s.end)
-        );
+      const span = findQuoteSpan(rawRequest, term.phrase);
+      if (span) {
+        const overlaps = spans.some((s) => !(span.end <= s.start || span.start >= s.end));
         if (!overlaps) {
-          spans.push({ start: idx, end: idx + term.phrase.length, term });
+          spans.push({ start: span.start, end: span.end, term });
         }
       }
     }
@@ -658,7 +687,7 @@ export function SourceViewer({
                 <button
                   type="button"
                   onClick={applyAllSuggestions}
-                  className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#262729] hover:bg-[#333538] text-[#E3E3E3] border border-[#3C3E42] transition-colors"
+                  className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-colors cursor-pointer"
                 >
                   Insert All ↵
                 </button>
