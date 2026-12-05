@@ -35,12 +35,20 @@ async function proxyRequest(
     body,
   });
 
-  const responseText = await upstream.text();
-  return new NextResponse(responseText, {
+  const responseBuffer = await upstream.arrayBuffer();
+  const responseHeaders = new Headers();
+  responseHeaders.set(
+    'content-type',
+    upstream.headers.get('content-type') || 'application/json'
+  );
+  const disposition = upstream.headers.get('content-disposition');
+  if (disposition) {
+    responseHeaders.set('content-disposition', disposition);
+  }
+
+  return new NextResponse(responseBuffer, {
     status: upstream.status,
-    headers: {
-      'content-type': upstream.headers.get('content-type') || 'application/json',
-    },
+    headers: responseHeaders,
   });
 }
 

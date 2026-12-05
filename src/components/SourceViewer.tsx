@@ -1,9 +1,16 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getApiUrl } from '@/lib/api';
 import { FigmaIcon } from './FigmaIcon';
-import { getLensById, type DynamicRoleLens, type VagueTermHighlight } from '@/types/brief';
+import {
+  DIMENSION_LABELS,
+  getLensById,
+  type ClientQuestion,
+  type DynamicRoleLens,
+  type PerspectiveAuditItem,
+  type VagueTermHighlight,
+} from '@/types/brief';
 
 interface SourceViewerProps {
   rawRequest: string;
@@ -12,8 +19,17 @@ interface SourceViewerProps {
   isAnalyzing: boolean;
   highlightedQuote: string | null;
   vagueTerms: VagueTermHighlight[];
+  auditItems: PerspectiveAuditItem[];
+  questions: ClientQuestion[];
   lenses: DynamicRoleLens[];
   hasAnalysis: boolean;
+}
+
+interface InlineSuggestion {
+  id: string;
+  kind: 'clarify' | 'missing';
+  targetPhrase?: string;
+  insertText: string;
 }
 
 export function SourceViewer({
@@ -23,14 +39,20 @@ export function SourceViewer({
   isAnalyzing,
   highlightedQuote,
   vagueTerms,
+  auditItems,
+  questions,
   lenses,
   hasAnalysis,
 }: SourceViewerProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'evidence'>('edit');
+  const [editSubMode, setEditSubMode] = useState<'inline' | 'raw'>('raw');
   const [isUploading, setIsUploading] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'docx' | 'pdf' | null>(null);
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [resolvedIds, setResolvedIds] = useState<string[]>([]);
+
   const [activeTooltip, setActiveTooltip] = useState<{
     roleTitle: string;
     reason: string;
@@ -38,14 +60,26 @@ export function SourceViewer({
     y: number;
   } | null>(null);
 
+  const [userSelection, setUserSelection] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
   const markRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (hasAnalysis) {
       setViewMode('evidence');
+      setEditSubMode('inline');
+      setResolvedIds([]);
     } else {
       setViewMode('edit');
+      setEditSubMode('raw');
+      setUserSelection(null);
+      setResolvedIds([]);
       if (!rawRequest) {
         setUploadedFilename(null);
         setUploadError(null);
@@ -89,6 +123,7 @@ export function SourceViewer({
       onChangeRequest(data.text, undefined);
       setUploadedFilename(data.filename || file.name);
       setViewMode('edit');
+      setEditSubMode('raw');
     } catch {
       setUploadError('Upload failed while contacting /api/parse-document.');
     } finally {
@@ -96,12 +131,304 @@ export function SourceViewer({
     }
   };
 
+  const handleExport = async (format: 'docx' | 'pdf') => {
+    if (!rawRequest.trim()) return;
+    setExportingFormat(format);
+    setUploadError(null);
+
+    try {
+      const baseTitle = uploadedFilename
+        ? uploadedFilename.replace(/\.[^.]+$/, '') + '_Updated'
+        : 'BriefReady_Updated_Brief';
+
+      const res = await fetch(getApiUrl('/api/export-document'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: baseTitle,
+          content: rawRequest,
+          format,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setUploadError(err.error || `Failed to export .${format}`);
+        return;
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseTitle}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setUploadError(`Export failed while contacting /api/export-document.`);
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const allSuggestions = useMemo<InlineSuggestion[]>(() => {
+    if (!hasAnalysis) return [];
+    const items: InlineSuggestion[] = [];
+
+    vagueTerms.forEach((term, idx) => {
+      items.push({
+        id: `vague-${idx}`,
+        kind: 'clarify',
+        targetPhrase: term.phrase,
+        insertText: `[CLARIFY: ${term.reason}]`,
+      });
+    });
+
+    auditItems
+      .filter((a) => a.status === 'MISSING')
+      .slice(0, 4)
+      .forEach((m, idx) => {
+        items.push({
+          id: `missing-${idx}`,
+          kind: 'missing',
+          insertText: `- ${DIMENSION_LABELS[m.dimension]}: [TO BE CONFIRMED — ${m.finding}]`,
+        });
+      });
+
+    if (items.length === 0 && questions.length > 0) {
+      questions.slice(0, 3).forEach((q, idx) => {
+        items.push({
+          id: `q-${idx}`,
+          kind: 'missing',
+          insertText: `- [${q.priority}] ${q.question}`,
+        });
+      });
+    }
+
+    return items;
+  }, [hasAnalysis, vagueTerms, auditItems, questions]);
+
+  const pendingSuggestions = useMemo(
+    () => allSuggestions.filter((s) => !resolvedIds.includes(s.id)),
+    [allSuggestions, resolvedIds]
+  );
+
+  const applySuggestion = (item: InlineSuggestion) => {
+    let next = rawRequest;
+    if (item.kind === 'clarify' && item.targetPhrase) {
+      const idx = next.toLowerCase().indexOf(item.targetPhrase.toLowerCase());
+      if (idx !== -1) {
+        const original = next.slice(idx, idx + item.targetPhrase.length);
+        next =
+          next.slice(0, idx) +
+          `${original} ${item.insertText}` +
+          next.slice(idx + item.targetPhrase.length);
+      } else {
+        next = `${next.trimEnd()}\n${item.insertText}`;
+      }
+    } else {
+      const header = '--- Clarifications to Confirm ---';
+      if (!next.includes(header)) {
+        next = `${next.trimEnd()}\n\n${header}\n${item.insertText}`;
+      } else {
+        next = `${next.trimEnd()}\n${item.insertText}`;
+      }
+    }
+    onChangeRequest(next, undefined);
+    setResolvedIds((prev) => [...prev, item.id]);
+  };
+
+  const applyAllSuggestions = () => {
+    let next = rawRequest;
+    if (pendingSuggestions.length === 0) return;
+
+    const missingLines: string[] = [];
+    for (const item of pendingSuggestions) {
+      if (item.kind === 'clarify' && item.targetPhrase) {
+        const idx = next.toLowerCase().indexOf(item.targetPhrase.toLowerCase());
+        if (idx !== -1) {
+          const original = next.slice(idx, idx + item.targetPhrase.length);
+          next =
+            next.slice(0, idx) +
+            `${original} ${item.insertText}` +
+            next.slice(idx + item.targetPhrase.length);
+          continue;
+        }
+      }
+      missingLines.push(item.insertText);
+    }
+
+    if (missingLines.length > 0) {
+      const header = '--- Clarifications to Confirm ---';
+      if (!next.includes(header)) {
+        next = `${next.trimEnd()}\n\n${header}\n${missingLines.join('\n')}`;
+      } else {
+        next = `${next.trimEnd()}\n${missingLines.join('\n')}`;
+      }
+    }
+
+    onChangeRequest(next, undefined);
+    setResolvedIds(allSuggestions.map((s) => s.id));
+    setEditSubMode('raw');
+  };
+
+  const renderInlineSuggestedDocument = () => {
+    if (!rawRequest.trim()) {
+      return <p className="text-xs text-[#6E7277]">No document content to edit.</p>;
+    }
+
+    const inlineClarifications = pendingSuggestions.filter(
+      (s) => s.kind === 'clarify' && s.targetPhrase
+    );
+    const missingClarifications = pendingSuggestions.filter((s) => s.kind === 'missing');
+
+    // Locate non-overlapping positions of each vague phrase inside rawRequest
+    type Span = { start: number; end: number; suggestion: InlineSuggestion };
+    const spans: Span[] = [];
+    const lower = rawRequest.toLowerCase();
+
+    for (const sug of inlineClarifications) {
+      if (!sug.targetPhrase) continue;
+      const idx = lower.indexOf(sug.targetPhrase.toLowerCase());
+      if (idx !== -1) {
+        const overlaps = spans.some(
+          (sp) => !(idx + sug.targetPhrase!.length <= sp.start || idx >= sp.end)
+        );
+        if (!overlaps) {
+          spans.push({ start: idx, end: idx + sug.targetPhrase.length, suggestion: sug });
+        }
+      }
+    }
+
+    spans.sort((a, b) => a.start - b.start);
+
+    const nodes: React.ReactNode[] = [];
+    let cursor = 0;
+
+    spans.forEach((sp) => {
+      if (sp.start > cursor) {
+        nodes.push(rawRequest.slice(cursor, sp.start));
+      }
+      nodes.push(
+        <span key={`phrase-${sp.suggestion.id}`} className="bg-[#262729] text-[#E3E3E3] px-1 rounded">
+          {rawRequest.slice(sp.start, sp.end)}
+        </span>
+      );
+      nodes.push(
+        <span
+          key={`chip-${sp.suggestion.id}`}
+          className="inline-flex flex-wrap items-center gap-1.5 mx-1.5 my-0.5 px-2 py-0.5 rounded-md bg-[#262729] border border-[#3C3E42] text-xs text-[#D1D5DB] align-baseline"
+        >
+          <span className="text-[#9AA0A6] font-mono">+ {sp.suggestion.insertText}</span>
+          <button
+            type="button"
+            onClick={() => applySuggestion(sp.suggestion)}
+            className="px-1.5 py-0.5 rounded bg-[#36383C] hover:bg-[#46494E] text-[#E3E3E3] text-[10px] font-medium transition-colors"
+          >
+            Insert ↵
+          </button>
+          <button
+            type="button"
+            onClick={() => setResolvedIds((prev) => [...prev, sp.suggestion.id])}
+            className="text-[#6E7277] hover:text-[#E3E3E3] text-[11px] leading-none px-0.5"
+            title="Dismiss suggestion"
+          >
+            ×
+          </button>
+        </span>
+      );
+      cursor = sp.end;
+    });
+
+    if (cursor < rawRequest.length) {
+      nodes.push(rawRequest.slice(cursor));
+    }
+
+    return (
+      <div className="space-y-4">
+        <div className="text-sm leading-relaxed text-[#E3E3E3] whitespace-pre-wrap">{nodes}</div>
+
+        {missingClarifications.length > 0 && (
+          <div className="pt-3 border-t border-[#2E3033] space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-[#9AA0A6]">
+              + Suggested Additions at End of Document
+            </div>
+            <div className="space-y-1.5">
+              {missingClarifications.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-2.5 px-3 py-2 rounded-lg bg-[#262729] border border-[#3C3E42] text-xs"
+                >
+                  <span className="text-[#D1D5DB] leading-relaxed font-mono">
+                    {item.insertText}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => applySuggestion(item)}
+                      className="px-2 py-0.5 rounded bg-[#36383C] hover:bg-[#46494E] text-[#E3E3E3] text-[10px] font-medium transition-colors"
+                    >
+                      Insert ↵
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResolvedIds((prev) => [...prev, item.id])}
+                      className="text-[#6E7277] hover:text-[#E3E3E3] text-xs px-1"
+                      title="Dismiss suggestion"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const handleTextMouseUp = () => {
+    const sel = window.getSelection();
+    const selectedText = sel?.toString().trim() ?? '';
+    if (selectedText.length < 3 || !sel || sel.rangeCount === 0) {
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 320 : rect.left;
+    setUserSelection({
+      text: selectedText,
+      x: Math.min(maxLeft, Math.max(16, rect.left)),
+      y: Math.min(
+        typeof window !== 'undefined' ? window.innerHeight - 170 : rect.bottom + 8,
+        rect.bottom + 8
+      ),
+    });
+  };
+
+  const matchingAuditForSelection = useMemo(() => {
+    if (!userSelection) return null;
+    const needle = userSelection.text.toLowerCase();
+    return (
+      auditItems.find(
+        (item) =>
+          item.exactQuote &&
+          (item.exactQuote.toLowerCase().includes(needle) ||
+            needle.includes(item.exactQuote.toLowerCase()))
+      ) ?? null
+    );
+  }, [userSelection, auditItems]);
+
   const renderEvidenceText = () => {
     if (!rawRequest.trim()) {
       return <p className="text-xs text-[#6E7277]">No client request loaded.</p>;
     }
 
-    const targetPhrase = highlightedQuote?.trim() || null;
+    const targetPhrase = userSelection?.text || highlightedQuote?.trim() || null;
 
     if (targetPhrase) {
       const idx = rawRequest.toLowerCase().indexOf(targetPhrase.toLowerCase());
@@ -109,12 +436,17 @@ export function SourceViewer({
         const before = rawRequest.slice(0, idx);
         const match = rawRequest.slice(idx, idx + targetPhrase.length);
         const after = rawRequest.slice(idx + targetPhrase.length);
+        const isUser = Boolean(userSelection?.text);
         return (
           <div className="text-sm leading-relaxed text-[#E3E3E3] whitespace-pre-wrap font-normal">
             {before}
             <mark
-              ref={markRef}
-              className="bg-[#8AB4F8]/25 text-[#E3E3E3] px-1 py-0.5 rounded border border-[#8AB4F8]/50"
+              ref={isUser ? undefined : markRef}
+              className={
+                isUser
+                  ? 'bg-[#262729] text-[#E3E3E3] px-1 py-0.5 rounded border border-[#9AA0A6]'
+                  : 'bg-[#8AB4F8]/25 text-[#E3E3E3] px-1 py-0.5 rounded border border-[#8AB4F8]/50'
+              }
             >
               {match}
             </mark>
@@ -162,11 +494,18 @@ export function SourceViewer({
           key={`${span.start}-${i}`}
           onMouseEnter={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
-            const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 304 : r.left;
+            const cardRect = cardRef.current?.getBoundingClientRect();
+            const tooltipWidth = 288;
+            const minLeft = cardRect ? cardRect.left + 12 : 16;
+            const maxLeft = cardRect
+              ? cardRect.right - tooltipWidth - 12
+              : typeof window !== 'undefined'
+                ? window.innerWidth - tooltipWidth - 16
+                : r.left;
             setActiveTooltip({
               roleTitle: lens.roleTitle,
               reason: span.term.reason,
-              x: Math.min(maxLeft, Math.max(16, r.left)),
+              x: Math.max(minLeft, Math.min(maxLeft, r.left)),
               y: r.bottom + 6,
             });
           }}
@@ -189,6 +528,7 @@ export function SourceViewer({
 
   return (
     <div
+      ref={cardRef}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -245,7 +585,10 @@ export function SourceViewer({
             <div className="flex items-center rounded-lg bg-[#131314] p-0.5 border border-[#2E3033]">
               <button
                 type="button"
-                onClick={() => setViewMode('evidence')}
+                onClick={() => {
+                  setViewMode('evidence');
+                  setUserSelection(null);
+                }}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors whitespace-nowrap ${
                   viewMode === 'evidence'
                     ? 'bg-[#262729] text-[#E3E3E3]'
@@ -257,7 +600,10 @@ export function SourceViewer({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('edit')}
+                onClick={() => {
+                  setViewMode('edit');
+                  setUserSelection(null);
+                }}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors whitespace-nowrap ${
                   viewMode === 'edit'
                     ? 'bg-[#262729] text-[#E3E3E3]'
@@ -278,29 +624,105 @@ export function SourceViewer({
         </div>
       )}
 
+      {/* Common Edit Toolbar (always available in Edit mode for exporting & toggling inline suggestions) */}
+      {viewMode === 'edit' && (
+        <div className="px-4 py-2 border-b border-[#2E3033] bg-[#161719] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {hasAnalysis && pendingSuggestions.length > 0 && (
+              <>
+                <div className="flex items-center rounded-md bg-[#131314] p-0.5 border border-[#2E3033]">
+                  <button
+                    type="button"
+                    onClick={() => setEditSubMode('inline')}
+                    className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                      editSubMode === 'inline'
+                        ? 'bg-[#262729] text-[#E3E3E3]'
+                        : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
+                    }`}
+                  >
+                    Inline Suggestions ({pendingSuggestions.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditSubMode('raw')}
+                    className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                      editSubMode === 'raw'
+                        ? 'bg-[#262729] text-[#E3E3E3]'
+                        : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
+                    }`}
+                  >
+                    Free Edit
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={applyAllSuggestions}
+                  className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#262729] hover:bg-[#333538] text-[#E3E3E3] border border-[#3C3E42] transition-colors"
+                >
+                  Insert All ↵
+                </button>
+              </>
+            )}
+            {(!hasAnalysis || pendingSuggestions.length === 0) && (
+              <span className="text-[11px] text-[#6E7277]">Editing document</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={exportingFormat !== null || !rawRequest.trim()}
+              onClick={() => void handleExport('docx')}
+              className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
+            >
+              {exportingFormat === 'docx' ? 'Exporting...' : 'Export .docx'}
+            </button>
+            <button
+              type="button"
+              disabled={exportingFormat !== null || !rawRequest.trim()}
+              onClick={() => void handleExport('pdf')}
+              className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
+            >
+              {exportingFormat === 'pdf' ? 'Exporting...' : 'Export .pdf'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Body */}
       <div
-        onScroll={() => setActiveTooltip(null)}
+        onScroll={() => {
+          setActiveTooltip(null);
+          setUserSelection(null);
+        }}
+        onMouseUp={() => {
+          if (viewMode === 'evidence') {
+            handleTextMouseUp();
+          }
+        }}
         className="flex-1 p-4 overflow-y-auto min-h-[240px]"
       >
         {viewMode === 'edit' ? (
-          <textarea
-            value={rawRequest}
-            onChange={(e) => {
-              onChangeRequest(e.target.value);
-              setUploadedFilename(null);
-            }}
-            placeholder="Paste any freelance inquiry (dev, video, design, copywriting, events) — or drop a .docx, .pdf, or .md file..."
-            className="w-full h-full min-h-[260px] bg-transparent text-sm leading-relaxed text-[#E3E3E3] placeholder:text-[#6E7277] resize-none focus:outline-none"
-          />
+          hasAnalysis && editSubMode === 'inline' && pendingSuggestions.length > 0 ? (
+            renderInlineSuggestedDocument()
+          ) : (
+            <textarea
+              value={rawRequest}
+              onChange={(e) => {
+                onChangeRequest(e.target.value);
+                setUploadedFilename(null);
+              }}
+              placeholder="Paste any freelance inquiry (dev, video, design, copywriting, events) — or drop a .docx, .pdf, or .md file..."
+              className="w-full h-full min-h-[260px] bg-transparent text-sm leading-relaxed text-[#E3E3E3] placeholder:text-[#6E7277] resize-none focus:outline-none"
+            />
+          )
         ) : (
           <div className="space-y-3">
             {renderEvidenceText()}
-            {vagueTerms.length > 0 && (
-              <p className="text-[11px] text-[#6E7277] pt-3 border-t border-[#2E3033]">
-                Amber underlined phrases are vague terms. Hover to inspect risk or click an audit item to highlight its exact quote.
-              </p>
-            )}
+            <p className="text-[11px] text-[#6E7277] pt-3 border-t border-[#2E3033]">
+              Highlight any section to inspect it, or hover amber phrases for risk details.
+            </p>
           </div>
         )}
       </div>
@@ -325,7 +747,8 @@ export function SourceViewer({
         </button>
       </div>
 
-      {activeTooltip && (
+      {/* Hover tooltip for vague terms */}
+      {activeTooltip && !userSelection && (
         <div
           role="tooltip"
           style={{ top: activeTooltip.y, left: activeTooltip.x }}
@@ -335,6 +758,68 @@ export function SourceViewer({
             {activeTooltip.roleTitle}
           </div>
           <div className="text-xs text-[#E3E3E3] leading-relaxed">{activeTooltip.reason}</div>
+        </div>
+      )}
+
+      {/* Floating Inspector for user-highlighted section */}
+      {userSelection && (
+        <div
+          style={{ top: userSelection.y, left: userSelection.x }}
+          className="fixed z-50 w-76 rounded-xl border border-[#3C3E42] border-t-2 border-t-[#9AA0A6] bg-[#161719]/95 backdrop-blur-md p-3.5 shadow-2xl animate-br-fade-in"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#9AA0A6]">
+              Highlighted Section
+            </span>
+            <button
+              type="button"
+              onClick={() => setUserSelection(null)}
+              className="text-[#6E7277] hover:text-[#E3E3E3]"
+              aria-label="Clear highlight"
+            >
+              <FigmaIcon name="close" className="w-3 h-3" />
+            </button>
+          </div>
+
+          <p className="text-xs font-mono text-[#E3E3E3] line-clamp-2 mb-2 bg-[#1E1F20] px-2 py-1 rounded border border-[#2E3033]">
+            &ldquo;{userSelection.text}&rdquo;
+          </p>
+
+          {matchingAuditForSelection ? (
+            <div className="text-[11px] text-[#9AA0A6] mb-2.5 leading-snug">
+              <span className="text-[#E3E3E3] font-medium">
+                {DIMENSION_LABELS[matchingAuditForSelection.dimension]}:{' '}
+              </span>
+              {matchingAuditForSelection.finding}
+            </div>
+          ) : (
+            <div className="text-[11px] text-[#6E7277] mb-2.5">
+              No direct audit citation matched this exact span.
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E3033]">
+            <button
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(userSelection.text);
+                setUserSelection(null);
+              }}
+              className="text-[11px] text-[#9AA0A6] hover:text-[#E3E3E3]"
+            >
+              Copy quote
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('edit');
+                setUserSelection(null);
+              }}
+              className="text-[11px] font-medium text-[#E3E3E3] hover:text-white"
+            >
+              Insert in Edit →
+            </button>
+          </div>
         </div>
       )}
     </div>
