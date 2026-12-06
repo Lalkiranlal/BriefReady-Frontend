@@ -125,14 +125,12 @@ export function SourceViewer({
   useEffect(() => {
     if (!highlightedQuote) return;
     setUserSelection(null);
-    if (viewMode !== 'evidence') {
-      setViewMode('evidence');
-    }
+    setViewMode('evidence');
     const raf = requestAnimationFrame(() => {
       markRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     return () => cancelAnimationFrame(raf);
-  }, [highlightedQuote, viewMode]);
+  }, [highlightedQuote]);
 
   const handleFileUpload = async (file: File) => {
     setIsUploading(true);
