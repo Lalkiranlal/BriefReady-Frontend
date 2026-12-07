@@ -2,7 +2,26 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, FileText, Plus } from 'lucide-react';
+import {
+  ArrowUp,
+  Bold,
+  CheckSquare,
+  Code,
+  FileText,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Minus,
+  Plus,
+  Quote,
+  Redo2,
+  RemoveFormatting,
+  Search,
+  Strikethrough,
+  Underline,
+  Undo2,
+} from 'lucide-react';
 import { getApiUrl } from '@/lib/api';
 import { GeminiThinkingDots } from './BriefReadyLogo';
 import { FigmaIcon } from './FigmaIcon';
@@ -95,9 +114,17 @@ export function SourceViewer({
   const [activeTooltip, setActiveTooltip] = useState<{
     roleTitle: string;
     reason: string;
+    kind?: 'vague' | 'blunder';
     x: number;
     y: number;
   } | null>(null);
+
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
+  const [showFindReplace, setShowFindReplace] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [userSelection, setUserSelection] = useState<{
     text: string;
@@ -489,6 +516,88 @@ export function SourceViewer({
     );
   }, [userSelection, auditItems]);
 
+  const handleTextChange = (nextVal: string) => {
+    setUndoStack((prev) => [...prev.slice(-29), rawRequest]);
+    setRedoStack([]);
+    onChangeRequest(nextVal);
+    setUploadedFilename(null);
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prevVal = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r, rawRequest]);
+    onChangeRequest(prevVal);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const nextVal = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((s) => [...s, rawRequest]);
+    onChangeRequest(nextVal);
+  };
+
+  const wrapSelection = (prefix: string, suffix = prefix, placeholder = 'text') => {
+    const el = editorRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selected = rawRequest.slice(start, end) || placeholder;
+    const next = `${rawRequest.slice(0, start)}${prefix}${selected}${suffix}${rawRequest.slice(end)}`;
+    handleTextChange(next);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
+    }, 0);
+  };
+
+  const prefixLines = (linePrefix: string) => {
+    const el = editorRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const lineStart = rawRequest.lastIndexOf('\n', start - 1) + 1;
+    const lineEndIdx = rawRequest.indexOf('\n', end);
+    const lineEnd = lineEndIdx === -1 ? rawRequest.length : lineEndIdx;
+    const block = rawRequest.slice(lineStart, lineEnd);
+    const lines = block.split('\n');
+    const updated = lines
+      .map((line, i) => {
+        const clean = line.replace(/^(#{1,3}\s+|>\s+|- \[[ x]\]\s+|[-*]\s+|\d+\.\s+)/, '');
+        if (!linePrefix) return clean;
+        return linePrefix === '1. ' ? `${i + 1}. ${clean}` : `${linePrefix}${clean}`;
+      })
+      .join('\n');
+    const next = `${rawRequest.slice(0, lineStart)}${updated}${rawRequest.slice(lineEnd)}`;
+    handleTextChange(next);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + updated.length);
+    }, 0);
+  };
+
+  const insertDivider = () => {
+    const el = editorRef.current;
+    const pos = el?.selectionStart ?? rawRequest.length;
+    const next = `${rawRequest.slice(0, pos)}\n---\n${rawRequest.slice(pos)}`;
+    handleTextChange(next);
+  };
+
+  const handleReplaceAll = () => {
+    if (!findText) return;
+    const next = rawRequest.split(findText).join(replaceText);
+    if (next !== rawRequest) {
+      handleTextChange(next);
+    }
+  };
+
+  const wordCount = useMemo(() => {
+    const trimmed = rawRequest.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [rawRequest]);
+
   const renderEvidenceText = () => {
     if (!rawRequest.trim()) {
       return <p className="text-xs text-[#6E7277]">No client request loaded.</p>;
@@ -522,26 +631,61 @@ export function SourceViewer({
       }
     }
 
-    if (vagueTerms.length === 0) {
-      return (
-        <div className="text-sm leading-relaxed text-[#E3E3E3] whitespace-pre-wrap">
-          {rawRequest}
-        </div>
-      );
+    type Span = {
+      start: number;
+      end: number;
+      kind: 'vague' | 'blunder';
+      lensId: string;
+      reason: string;
+    };
+    const spans: Span[] = [];
+
+    // 1. Highlight blunders / contradictions / unclear risky phrases in red (double-confirm)
+    for (const item of auditItems) {
+      if (
+        item.status === 'UNCLEAR' &&
+        item.exactQuote &&
+        item.exactQuote.trim().length <= 140
+      ) {
+        const span = findQuoteSpan(rawRequest, item.exactQuote);
+        if (span) {
+          const overlaps = spans.some((s) => !(span.end <= s.start || span.start >= s.end));
+          if (!overlaps) {
+            spans.push({
+              start: span.start,
+              end: span.end,
+              kind: 'blunder',
+              lensId: item.lensId,
+              reason: item.roadblockImpact || item.finding,
+            });
+          }
+        }
+      }
     }
 
-    type Span = { start: number; end: number; term: VagueTermHighlight };
-    const spans: Span[] = [];
-    const lower = rawRequest.toLowerCase();
-
+    // 2. Highlight vague buzzwords in amber
     for (const term of vagueTerms) {
       const span = findQuoteSpan(rawRequest, term.phrase);
       if (span) {
         const overlaps = spans.some((s) => !(span.end <= s.start || span.start >= s.end));
         if (!overlaps) {
-          spans.push({ start: span.start, end: span.end, term });
+          spans.push({
+            start: span.start,
+            end: span.end,
+            kind: 'vague',
+            lensId: term.lensId,
+            reason: term.reason,
+          });
         }
       }
+    }
+
+    if (spans.length === 0) {
+      return (
+        <div className="text-sm leading-relaxed text-[#E3E3E3] whitespace-pre-wrap">
+          {rawRequest}
+        </div>
+      );
     }
 
     spans.sort((a, b) => a.start - b.start);
@@ -552,7 +696,8 @@ export function SourceViewer({
       if (span.start > cursor) {
         nodes.push(rawRequest.slice(cursor, span.start));
       }
-      const lens = getLensById(lenses, span.term.lensId);
+      const lens = getLensById(lenses, span.lensId);
+      const isBlunder = span.kind === 'blunder';
       nodes.push(
         <span
           key={`${span.start}-${i}`}
@@ -571,14 +716,21 @@ export function SourceViewer({
               typeof window === 'undefined' || r.bottom + 6 + estimatedHeight <= window.innerHeight - 12;
             const y = fitsBelow ? r.bottom + 6 : Math.max(12, r.top - estimatedHeight - 6);
             setActiveTooltip({
-              roleTitle: lens.roleTitle,
-              reason: span.term.reason,
+              roleTitle: isBlunder
+                ? `Blunder · Double Confirm (${lens.shortTitle})`
+                : lens.roleTitle,
+              reason: span.reason,
+              kind: span.kind,
               x: Math.max(minLeft, Math.min(maxLeft, r.left)),
               y,
             });
           }}
           onMouseLeave={() => setActiveTooltip(null)}
-          className="bg-[#F6AD55]/15 text-[#F6AD55] border-b border-dashed border-[#F6AD55]/60 px-0.5 rounded-sm cursor-help"
+          className={
+            isBlunder
+              ? 'bg-[#F87171]/15 text-[#F87171] border-b border-dashed border-[#F87171]/70 px-0.5 rounded-sm cursor-help'
+              : 'bg-[#F6AD55]/15 text-[#F6AD55] border-b border-dashed border-[#F6AD55]/60 px-0.5 rounded-sm cursor-help'
+          }
         >
           {rawRequest.slice(span.start, span.end)}
         </span>
@@ -692,69 +844,266 @@ export function SourceViewer({
         </div>
       )}
 
-      {/* Edit Toolbar (only shown after analysis so initial input stays clean) */}
-      {viewMode === 'edit' && hasAnalysis && (
-        <div className="px-4 py-2 border-b border-[#2E3033] bg-[#161719] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {hasAnalysis && pendingSuggestions.length > 0 && (
-              <>
-                <div className="flex items-center rounded-md bg-[#131314] p-0.5 border border-[#2E3033]">
-                  <button
-                    type="button"
-                    onClick={() => setEditSubMode('inline')}
-                    className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
-                      editSubMode === 'inline'
-                        ? 'bg-[#262729] text-[#E3E3E3]'
-                        : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
-                    }`}
-                  >
-                    Inline Suggestions ({pendingSuggestions.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditSubMode('raw')}
-                    className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
-                      editSubMode === 'raw'
-                        ? 'bg-[#262729] text-[#E3E3E3]'
-                        : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
-                    }`}
-                  >
-                    Free Edit
-                  </button>
-                </div>
+      {/* WordPress / Google Docs-style Rich Editor Toolbar (only shown when Edit is pressed after analysis) */}
+      {hasAnalysis && viewMode === 'edit' && (
+        <div className="border-b border-[#2E3033] bg-[#161719]">
+          {/* Top row: Inline Suggestions / Free Edit + Export */}
+          {hasAnalysis && (
+            <div className="px-3 py-1.5 border-b border-[#2E3033]/70 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {pendingSuggestions.length > 0 ? (
+                  <>
+                    <div className="flex items-center rounded-md bg-[#131314] p-0.5 border border-[#2E3033]">
+                      <button
+                        type="button"
+                        onClick={() => setEditSubMode('inline')}
+                        className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                          editSubMode === 'inline'
+                            ? 'bg-[#262729] text-[#E3E3E3]'
+                            : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
+                        }`}
+                      >
+                        Inline Suggestions ({pendingSuggestions.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditSubMode('raw')}
+                        className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                          editSubMode === 'raw'
+                            ? 'bg-[#262729] text-[#E3E3E3]'
+                            : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
+                        }`}
+                      >
+                        Free Edit
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={applyAllSuggestions}
+                      className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-colors cursor-pointer"
+                    >
+                      Insert All ↵
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-[11px] text-[#6E7277]">Document Editor</span>
+                )}
+              </div>
 
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={applyAllSuggestions}
-                  className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-colors cursor-pointer"
+                  disabled={exportingFormat !== null || !rawRequest.trim()}
+                  onClick={() => void handleExport('docx')}
+                  className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
                 >
-                  Insert All ↵
+                  {exportingFormat === 'docx' ? 'Exporting...' : 'Export .docx'}
                 </button>
-              </>
-            )}
-            {(!hasAnalysis || pendingSuggestions.length === 0) && (
-              <span className="text-[11px] text-[#6E7277]">Editing document</span>
-            )}
-          </div>
+                <button
+                  type="button"
+                  disabled={exportingFormat !== null || !rawRequest.trim()}
+                  onClick={() => void handleExport('pdf')}
+                  className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
+                >
+                  {exportingFormat === 'pdf' ? 'Exporting...' : 'Export .pdf'}
+                </button>
+              </div>
+            </div>
+          )}
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={exportingFormat !== null || !rawRequest.trim()}
-              onClick={() => void handleExport('docx')}
-              className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
-            >
-              {exportingFormat === 'docx' ? 'Exporting...' : 'Export .docx'}
-            </button>
-            <button
-              type="button"
-              disabled={exportingFormat !== null || !rawRequest.trim()}
-              onClick={() => void handleExport('pdf')}
-              className="px-2 py-0.5 rounded text-[11px] bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#3C3E42] disabled:opacity-40 transition-colors"
-            >
-              {exportingFormat === 'pdf' ? 'Exporting...' : 'Export .pdf'}
-            </button>
-          </div>
+          {/* Docs / WordPress Formatting Bar */}
+          {(!hasAnalysis || editSubMode === 'raw' || pendingSuggestions.length === 0) && (
+            <div className="px-2.5 py-1.5 flex flex-wrap items-center gap-0.5 text-[#9AA0A6]">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                title="Undo"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3] disabled:opacity-30"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                title="Redo"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3] disabled:opacity-30"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+
+              <span className="h-4 w-px bg-[#2E3033] mx-1" />
+
+              <select
+                aria-label="Block style"
+                defaultValue=""
+                onChange={(e) => {
+                  prefixLines(e.target.value);
+                  e.target.value = '';
+                }}
+                className="px-2 py-1 rounded bg-[#1E1F20] border border-[#2E3033] text-[11px] text-[#E3E3E3] focus:outline-none cursor-pointer"
+              >
+                <option value="" disabled>
+                  Style
+                </option>
+                <option value="">Normal text</option>
+                <option value="# ">Heading 1</option>
+                <option value="## ">Heading 2</option>
+                <option value="### ">Heading 3</option>
+                <option value="> ">Quote</option>
+              </select>
+
+              <span className="h-4 w-px bg-[#2E3033] mx-1" />
+
+              <button
+                type="button"
+                onClick={() => wrapSelection('**', '**', 'bold text')}
+                title="Bold"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Bold className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('*', '*', 'italic text')}
+                title="Italic"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Italic className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('__', '__', 'underlined')}
+                title="Underline"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Underline className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('~~', '~~', 'strikethrough')}
+                title="Strikethrough"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Strikethrough className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => wrapSelection('`', '`', 'code')}
+                title="Inline code"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Code className="w-3.5 h-3.5" />
+              </button>
+
+              <span className="h-4 w-px bg-[#2E3033] mx-1" />
+
+              <button
+                type="button"
+                onClick={() => prefixLines('- ')}
+                title="Bulleted list"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => prefixLines('1. ')}
+                title="Numbered list"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <ListOrdered className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => prefixLines('- [ ] ')}
+                title="Checklist"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => prefixLines('> ')}
+                title="Blockquote"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Quote className="w-3.5 h-3.5" />
+              </button>
+
+              <span className="h-4 w-px bg-[#2E3033] mx-1" />
+
+              <button
+                type="button"
+                onClick={() => wrapSelection('[', '](https://)', 'link text')}
+                title="Insert link"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={insertDivider}
+                title="Horizontal divider"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => prefixLines('')}
+                title="Clear line formatting"
+                className="p-1.5 rounded hover:bg-[#262729] hover:text-[#E3E3E3]"
+              >
+                <RemoveFormatting className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFindReplace((v) => !v)}
+                title="Find & Replace"
+                className={`p-1.5 rounded transition-colors ${
+                  showFindReplace
+                    ? 'bg-[#262729] text-[#E3E3E3]'
+                    : 'hover:bg-[#262729] hover:text-[#E3E3E3]'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+
+              <span className="ml-auto text-[10px] font-mono text-[#6E7277] px-1">
+                {wordCount}w · {rawRequest.length}c
+              </span>
+            </div>
+          )}
+
+          {/* Find & Replace Strip */}
+          {showFindReplace && (
+            <div className="px-3 py-1.5 border-t border-[#2E3033]/70 bg-[#131314]/60 flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={findText}
+                onChange={(e) => setFindText(e.target.value)}
+                placeholder="Find..."
+                className="px-2 py-1 rounded bg-[#1E1F20] border border-[#2E3033] text-[11px] text-[#E3E3E3] placeholder:text-[#6E7277] w-28 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={replaceText}
+                onChange={(e) => setReplaceText(e.target.value)}
+                placeholder="Replace..."
+                className="px-2 py-1 rounded bg-[#1E1F20] border border-[#2E3033] text-[11px] text-[#E3E3E3] placeholder:text-[#6E7277] w-28 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleReplaceAll}
+                disabled={!findText}
+                className="px-2 py-1 rounded bg-[#262729] hover:bg-[#2E3033] text-[11px] text-[#E3E3E3] disabled:opacity-40"
+              >
+                Replace All
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -776,12 +1125,10 @@ export function SourceViewer({
             renderInlineSuggestedDocument()
           ) : (
             <textarea
+              ref={editorRef}
               value={rawRequest}
-              onChange={(e) => {
-                onChangeRequest(e.target.value);
-                setUploadedFilename(null);
-              }}
-              placeholder="Paste any freelance inquiry (dev, video, design, copywriting, events) — or drop a .docx, .pdf, or .md file..."
+              onChange={(e) => handleTextChange(e.target.value)}
+              placeholder="Paste any freelance inquiry (dev, video, design, copywriting, events) — or drop a .docx, .pdf, .md, or .csv file..."
               className="w-full h-full min-h-[260px] bg-transparent text-sm leading-relaxed text-[#E3E3E3] placeholder:text-[#6E7277] resize-none focus:outline-none"
             />
           )
@@ -789,7 +1136,8 @@ export function SourceViewer({
           <div className="space-y-3">
             {renderEvidenceText()}
             <p className="text-[11px] text-[#6E7277] pt-3 border-t border-[#2E3033]">
-              Highlight any section to inspect it, or hover amber phrases for risk details.
+              Hover <span className="text-[#F6AD55]">amber</span> for vague terms or{' '}
+              <span className="text-[#F87171]">red</span> for blunders to double-confirm.
             </p>
           </div>
         )}
@@ -912,7 +1260,11 @@ export function SourceViewer({
             style={{ top: activeTooltip.y, left: activeTooltip.x }}
             className="fixed z-50 w-72 rounded-xl border border-[#44474A] bg-[#262729] p-3 shadow-2xl pointer-events-none"
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F6AD55] mb-1">
+            <div
+              className={`text-[11px] font-semibold uppercase tracking-wider mb-1 ${
+                activeTooltip.kind === 'blunder' ? 'text-[#F87171]' : 'text-[#F6AD55]'
+              }`}
+            >
               {activeTooltip.roleTitle}
             </div>
             <div className="text-xs text-[#E3E3E3] leading-relaxed">{activeTooltip.reason}</div>

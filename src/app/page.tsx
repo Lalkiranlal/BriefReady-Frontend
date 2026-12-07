@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { GripVertical } from 'lucide-react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
 import { loadUserSessions, saveUserSession, type StoredAuditSession } from '@/lib/sessions';
@@ -47,10 +48,44 @@ export default function HomePage() {
   const [history, setHistory] = useState<AuditHistoryItem[]>([]);
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [sessionMessages, setSessionMessages] = useState<SessionMessage[]>([]);
+  const [blockerNotes, setBlockerNotes] = useState<Record<string, string>>({});
 
   const [activeTab, setActiveTab] = useState<TabKey>('audit');
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
+  const [leftPaneWidthPct, setLeftPaneWidthPct] = useState<number>(42);
+  const [paneOrder, setPaneOrder] = useState<'source-first' | 'review-first'>('source-first');
+  const [rightSectionOrder, setRightSectionOrder] = useState<Array<'roadblockers' | 'tabs'>>([
+    'roadblockers',
+    'tabs',
+  ]);
+  const [draggedPane, setDraggedPane] = useState<'source' | 'review' | null>(null);
+  const [draggedRightSection, setDraggedRightSection] = useState<'roadblockers' | 'tabs' | null>(
+    null
+  );
+  const mainContainerRef = useRef<HTMLElement | null>(null);
+  const isResizingSplitRef = useRef(false);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isResizingSplitRef.current || !mainContainerRef.current) return;
+      const rect = mainContainerRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      setLeftPaneWidthPct(Math.min(68, Math.max(28, pct)));
+    };
+    const onMouseUp = () => {
+      isResizingSplitRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
 
   useEffect(() => {
     const savedDomain = window.localStorage.getItem('briefready_domain') as DomainPreset | null;
@@ -79,6 +114,7 @@ export default function HomePage() {
             readinessScore: s.readinessScore,
             analysis: s.analysis,
             messages: s.messages,
+            blockerNotes: s.blockerNotes,
             domainMode: s.domainMode,
             customDomainHint: s.customDomainHint,
           }))
@@ -117,6 +153,7 @@ export default function HomePage() {
     setEnabledLensIds([]);
     setActiveHistoryId(null);
     setSessionMessages([]);
+    setBlockerNotes({});
     setError(null);
     setHighlightedQuote(null);
     setFocusedQuestionId(null);
@@ -129,6 +166,7 @@ export default function HomePage() {
     setEnabledLensIds(item.analysis.activeLenses.map((l) => l.id));
     setActiveHistoryId(item.id);
     setSessionMessages(item.messages ?? []);
+    setBlockerNotes(item.blockerNotes ?? {});
     if (item.domainMode) setDomainMode(item.domainMode);
     if (item.customDomainHint !== undefined) setCustomDomainHint(item.customDomainHint);
     setError(null);
@@ -325,6 +363,36 @@ export default function HomePage() {
     }, 60);
   };
 
+  const handleSaveBlockerNote = (blockerTitle: string, note: string) => {
+    const nextNotes = { ...blockerNotes };
+    if (note) {
+      nextNotes[blockerTitle] = note;
+    } else {
+      delete nextNotes[blockerTitle];
+    }
+    setBlockerNotes(nextNotes);
+
+    if (analysis && activeHistoryId) {
+      const stored: StoredAuditSession = {
+        id: activeHistoryId,
+        title: analysis.brief.projectTitle || 'Untitled Audit',
+        domain: analysis.detectedDomain,
+        domainMode,
+        customDomainHint: customDomainHint.trim() || undefined,
+        readinessScore: analysis.readinessScore,
+        rawRequest,
+        messages: sessionMessages,
+        blockerNotes: nextNotes,
+        analysis,
+        updatedAt: Date.now(),
+      };
+      setHistory((prev) =>
+        prev.map((h) => (h.id === activeHistoryId ? { ...h, blockerNotes: nextNotes } : h))
+      );
+      void saveUserSession(currentUser?.uid ?? null, stored);
+    }
+  };
+
   const handleBriefChange = (updated: EditableBrief) => {
     if (!analysis) return;
     setAnalysis({ ...analysis, brief: updated });
@@ -443,13 +511,46 @@ export default function HomePage() {
           </div>
         </header>
 
-        {/* Split-Screen Workbench */}
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left Pane: Source Request & Evidence Highlighter */}
+        {/* Resizable & Bounded-Draggable Split-Screen Workbench */}
+        <main
+          ref={mainContainerRef}
+          className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 flex flex-col lg:flex-row gap-4 lg:gap-0"
+        >
+          {/* Left/First Pane */}
           <div
             data-tour="source-pane"
-            className="lg:col-span-5 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px] z-30"
+            draggable
+            onDragStart={(e) => {
+              if (!(e.target as HTMLElement)?.closest('[data-pane-grip]')) {
+                e.preventDefault();
+                return;
+              }
+              setDraggedPane('source');
+            }}
+            onDragOver={(e) => {
+              if (draggedPane && draggedPane !== 'source') e.preventDefault();
+            }}
+            onDrop={() => {
+              if (draggedPane === 'review') {
+                setPaneOrder((prev) =>
+                  prev === 'source-first' ? 'review-first' : 'source-first'
+                );
+              }
+              setDraggedPane(null);
+            }}
+            onDragEnd={() => setDraggedPane(null)}
+            style={{ ['--br-left-width' as string]: `${leftPaneWidthPct}%` }}
+            className={`w-full lg:w-[var(--br-left-width)] lg:shrink-0 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[76px] z-30 relative group/pane ${
+              paneOrder === 'review-first' ? 'lg:order-3' : 'lg:order-1'
+            }`}
           >
+            <span
+              data-pane-grip
+              title="Drag to swap pane sides"
+              className="hidden lg:inline-flex items-center justify-center absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 px-2 py-0.5 rounded-full bg-[#1E1F20] border border-[#2E3033] text-[#6E7277] hover:text-[#E3E3E3] opacity-0 group-hover/pane:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+            >
+              <GripVertical className="w-3 h-3 rotate-90" />
+            </span>
             <SourceViewer
               rawRequest={rawRequest}
               onChangeRequest={(val, sid) => {
@@ -470,8 +571,56 @@ export default function HomePage() {
             />
           </div>
 
-          {/* Right Pane: Roadblocker Radar + Tabbed Review */}
-          <div data-tour="review-pane" className="lg:col-span-7 flex flex-col gap-4">
+          {/* Draggable Pane Resizer (Desktop, clamped 28%–68%) */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize left and right sections"
+            title="Drag to resize sections (28%–68%)"
+            onMouseDown={() => {
+              isResizingSplitRef.current = true;
+              document.body.style.cursor = 'col-resize';
+              document.body.style.userSelect = 'none';
+            }}
+            className="hidden lg:flex lg:order-2 w-4 shrink-0 items-center justify-center cursor-col-resize group select-none"
+          >
+            <span className="w-0.5 h-12 rounded-full bg-[#2E3033] group-hover:bg-[#8AB4F8]/70 transition-colors" />
+          </div>
+
+          {/* Right/Second Pane: Roadblockers + Tabbed Review (drag-reorderable within pane) */}
+          <div
+            data-tour="review-pane"
+            draggable
+            onDragStart={(e) => {
+              if (!(e.target as HTMLElement)?.closest('[data-pane-grip]')) {
+                e.preventDefault();
+                return;
+              }
+              setDraggedPane('review');
+            }}
+            onDragOver={(e) => {
+              if (draggedPane && draggedPane !== 'review') e.preventDefault();
+            }}
+            onDrop={() => {
+              if (draggedPane === 'source') {
+                setPaneOrder((prev) =>
+                  prev === 'source-first' ? 'review-first' : 'source-first'
+                );
+              }
+              setDraggedPane(null);
+            }}
+            onDragEnd={() => setDraggedPane(null)}
+            className={`flex-1 min-w-0 flex flex-col gap-4 relative group/pane ${
+              paneOrder === 'review-first' ? 'lg:order-1' : 'lg:order-3'
+            }`}
+          >
+            <span
+              data-pane-grip
+              title="Drag to swap pane sides"
+              className="hidden lg:inline-flex items-center justify-center absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 px-2 py-0.5 rounded-full bg-[#1E1F20] border border-[#2E3033] text-[#6E7277] hover:text-[#E3E3E3] opacity-0 group-hover/pane:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+            >
+              <GripVertical className="w-3 h-3 rotate-90" />
+            </span>
             {error && (
               <div className="rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-3 text-xs text-[#F87171]">
                 {error}
@@ -494,84 +643,155 @@ export default function HomePage() {
               </div>
             ) : (
               <div className="flex flex-col gap-4 animate-br-fade-in">
-                <div data-tour="roadblocker-radar">
-                  <RoadblockerRadar
-                    roadblockers={analysis.roadblockers}
-                    lenses={activeLenses}
-                    enabledLensIds={enabledLensIds}
-                    onJumpToQuestion={handleJumpToQuestion}
-                  />
-                </div>
-
-                {/* Minimalistic Tab Bar */}
-                <div className="flex items-center gap-1 border-b border-[#2E3033] overflow-x-auto">
-                  {(
-                    [
-                      { key: 'audit', label: 'Scope Audit', icon: 'layers', count: analysis.auditItems.length },
-                      { key: 'plan', label: 'AI Project Plan', icon: 'list', count: analysis.projectPlan.length },
-                      { key: 'questions', label: 'Client Questions', icon: 'question', count: analysis.questions.length },
-                      { key: 'brief', label: 'Editable Brief', icon: 'edit' },
-                    ] as Array<{ key: TabKey; label: string; icon: FigmaIconName; count?: number }>
-                  ).map((tab) => {
-                    const active = activeTab === tab.key;
-                    return (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setActiveTab(tab.key)}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${active
-                            ? 'border-[#E3E3E3] text-[#E3E3E3]'
-                            : 'border-transparent text-[#9AA0A6] hover:text-[#E3E3E3]'
-                          }`}
+                {rightSectionOrder.map((sectionKey) =>
+                  sectionKey === 'roadblockers' ? (
+                    <div
+                      key="roadblockers"
+                      data-tour="roadblocker-radar"
+                      draggable
+                      onDragStart={(e) => {
+                        if (!(e.target as HTMLElement)?.closest('[data-section-grip]')) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDraggedRightSection('roadblockers');
+                      }}
+                      onDragOver={(e) => {
+                        if (draggedRightSection && draggedRightSection !== 'roadblockers') {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={() => {
+                        if (draggedRightSection === 'tabs') {
+                          setRightSectionOrder((prev) => [...prev].reverse());
+                        }
+                        setDraggedRightSection(null);
+                      }}
+                      onDragEnd={() => setDraggedRightSection(null)}
+                      className="relative group/sec"
+                    >
+                      <span
+                        data-section-grip
+                        title="Drag to reorder section"
+                        className="inline-flex items-center justify-center absolute -left-2 top-3 z-20 p-0.5 rounded bg-[#1E1F20] border border-[#2E3033] text-[#6E7277] hover:text-[#E3E3E3] opacity-0 group-hover/sec:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
                       >
-                        <FigmaIcon name={tab.icon} className="w-3.5 h-3.5" />
-                        <span>{tab.label}</span>
-                        {typeof tab.count === 'number' && (
-                          <span className="text-[10px] font-mono text-[#6E7277]">{tab.count}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                        <GripVertical className="w-3 h-3" />
+                      </span>
+                      <RoadblockerRadar
+                        roadblockers={analysis.roadblockers}
+                        lenses={activeLenses}
+                        enabledLensIds={enabledLensIds}
+                        onJumpToQuestion={handleJumpToQuestion}
+                        blockerNotes={blockerNotes}
+                        onSaveBlockerNote={handleSaveBlockerNote}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      key="tabs"
+                      draggable
+                      onDragStart={(e) => {
+                        if (!(e.target as HTMLElement)?.closest('[data-section-grip]')) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDraggedRightSection('tabs');
+                      }}
+                      onDragOver={(e) => {
+                        if (draggedRightSection && draggedRightSection !== 'tabs') {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={() => {
+                        if (draggedRightSection === 'roadblockers') {
+                          setRightSectionOrder((prev) => [...prev].reverse());
+                        }
+                        setDraggedRightSection(null);
+                      }}
+                      onDragEnd={() => setDraggedRightSection(null)}
+                      className="relative group/sec flex flex-col gap-4"
+                    >
+                      <span
+                        data-section-grip
+                        title="Drag to reorder section"
+                        className="inline-flex items-center justify-center absolute -left-2 top-2.5 z-20 p-0.5 rounded bg-[#1E1F20] border border-[#2E3033] text-[#6E7277] hover:text-[#E3E3E3] opacity-0 group-hover/sec:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+                      >
+                        <GripVertical className="w-3 h-3" />
+                      </span>
 
-                {/* Active Tab Panel */}
-                <div data-tour={`tab-${activeTab}`} className="pb-8">
-                  {activeTab === 'audit' && (
-                    <ScopeAuditTab
-                      items={analysis.auditItems}
-                      roadblockers={analysis.roadblockers}
-                      lenses={activeLenses}
-                      enabledLensIds={enabledLensIds}
-                      onHighlightQuote={(q) => setHighlightedQuote(q)}
-                      onJumpToQuestion={handleJumpToQuestion}
-                    />
-                  )}
-                  {activeTab === 'plan' && (
-                    <ProjectPlanTab
-                      tasks={analysis.projectPlan}
-                      lenses={activeLenses}
-                      enabledLensIds={enabledLensIds}
-                      onJumpToQuestion={handleJumpToQuestion}
-                    />
-                  )}
-                  {activeTab === 'questions' && (
-                    <ClientQuestionsTab
-                      questions={analysis.questions}
-                      lenses={activeLenses}
-                      enabledLensIds={enabledLensIds}
-                      focusedQuestionId={focusedQuestionId}
-                    />
-                  )}
-                  {activeTab === 'brief' && (
-                    <EditableBriefTab
-                      brief={analysis.brief}
-                      questions={analysis.questions}
-                      onChangeBrief={handleBriefChange}
-                      onRefreshWithAI={handleAnalyze}
-                      isRefreshing={isAnalyzing}
-                    />
-                  )}
-                </div>
+                      {/* Minimalistic Tab Bar */}
+                      <div className="flex items-center gap-1 border-b border-[#2E3033] overflow-x-auto">
+                        {(
+                          [
+                            { key: 'audit', label: 'Scope Audit', icon: 'layers', count: analysis.auditItems.length },
+                            { key: 'plan', label: 'AI Project Plan', icon: 'list', count: analysis.projectPlan.length },
+                            { key: 'questions', label: 'Client Questions', icon: 'question', count: analysis.questions.length },
+                            { key: 'brief', label: 'Editable Brief', icon: 'edit' },
+                          ] as Array<{ key: TabKey; label: string; icon: FigmaIconName; count?: number }>
+                        ).map((tab) => {
+                          const active = activeTab === tab.key;
+                          return (
+                            <button
+                              key={tab.key}
+                              type="button"
+                              onClick={() => setActiveTab(tab.key)}
+                              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'border-[#E3E3E3] text-[#E3E3E3]'
+                                  : 'border-transparent text-[#9AA0A6] hover:text-[#E3E3E3]'
+                              }`}
+                            >
+                              <FigmaIcon name={tab.icon} className="w-3.5 h-3.5" />
+                              <span>{tab.label}</span>
+                              {typeof tab.count === 'number' && (
+                                <span className="text-[10px] font-mono text-[#6E7277]">{tab.count}</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Active Tab Panel */}
+                      <div data-tour={`tab-${activeTab}`} className="pb-8">
+                        {activeTab === 'audit' && (
+                          <ScopeAuditTab
+                            items={analysis.auditItems}
+                            roadblockers={analysis.roadblockers}
+                            lenses={activeLenses}
+                            enabledLensIds={enabledLensIds}
+                            onHighlightQuote={(q) => setHighlightedQuote(q)}
+                            onJumpToQuestion={handleJumpToQuestion}
+                          />
+                        )}
+                        {activeTab === 'plan' && (
+                          <ProjectPlanTab
+                            tasks={analysis.projectPlan}
+                            lenses={activeLenses}
+                            enabledLensIds={enabledLensIds}
+                            onJumpToQuestion={handleJumpToQuestion}
+                          />
+                        )}
+                        {activeTab === 'questions' && (
+                          <ClientQuestionsTab
+                            questions={analysis.questions}
+                            lenses={activeLenses}
+                            enabledLensIds={enabledLensIds}
+                            focusedQuestionId={focusedQuestionId}
+                          />
+                        )}
+                        {activeTab === 'brief' && (
+                          <EditableBriefTab
+                            brief={analysis.brief}
+                            questions={analysis.questions}
+                            onChangeBrief={handleBriefChange}
+                            onRefreshWithAI={handleAnalyze}
+                            isRefreshing={isAnalyzing}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )
+                )}
               </div>
             )}
           </div>

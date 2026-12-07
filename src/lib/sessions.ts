@@ -11,6 +11,7 @@ export interface StoredAuditSession {
   readinessScore: number;
   rawRequest: string;
   messages: SessionMessage[];
+  blockerNotes?: Record<string, string>;
   analysis: AnalysisResponse;
   updatedAt: number;
 }

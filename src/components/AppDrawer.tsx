@@ -16,6 +16,7 @@ export interface AuditHistoryItem {
   readinessScore: number;
   analysis: AnalysisResponse;
   messages?: SessionMessage[];
+  blockerNotes?: Record<string, string>;
   domainMode?: DomainPreset;
   customDomainHint?: string;
 }

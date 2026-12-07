@@ -58,9 +58,9 @@ export function EditableBriefTab({
     onChangeBrief({ ...brief, [key]: value });
   };
 
-  const p1Questions = useMemo(() => {
-    const p1 = questions.filter((q) => q.priority === 'P1');
-    return (p1.length > 0 ? p1 : questions).slice(0, 4);
+  const sortedQuestions = useMemo(() => {
+    const order: Record<ClientQuestion['priority'], number> = { P1: 0, P2: 1, P3: 2 };
+    return [...questions].sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3));
   }, [questions]);
 
   const emailSubject = `Scope Confirmation — ${brief.projectTitle || 'Project Brief'}`;
@@ -96,10 +96,12 @@ export function EditableBriefTab({
     lines.push(`  • Constraints & Formats: ${brief.constraintsOrFormats}`);
     lines.push(`  • Sign-off Owner: ${brief.signOffOwner}`);
 
-    if (includeQuestions && p1Questions.length > 0) {
+    if (includeQuestions && sortedQuestions.length > 0) {
       lines.push('');
-      lines.push('Quick Questions Before Kickoff:');
-      p1Questions.forEach((q, idx) => lines.push(`  ${idx + 1}. ${q.question}`));
+      lines.push('Questions to Confirm (P1–P3):');
+      sortedQuestions.forEach((q, idx) =>
+        lines.push(`  ${idx + 1}. [${q.priority}] ${q.question}`)
+      );
     }
 
     lines.push('');
@@ -108,7 +110,7 @@ export function EditableBriefTab({
     lines.push('Best,');
 
     return lines.join('\n');
-  }, [brief, includeQuestions, p1Questions]);
+  }, [brief, includeQuestions, sortedQuestions]);
 
   const copyEmail = async () => {
     await navigator.clipboard.writeText(`Subject: ${emailSubject}\n\n${emailBody}`);
@@ -129,6 +131,13 @@ export function EditableBriefTab({
       `- **Budget / Tier:** ${brief.budgetOrTier}`,
       `- **Constraints & Formats:** ${brief.constraintsOrFormats}`,
       `- **Sign-off Owner:** ${brief.signOffOwner}`,
+      ...(sortedQuestions.length > 0
+        ? [
+            '',
+            '## Questions to Confirm (P1–P3)',
+            ...sortedQuestions.map((q, i) => `${i + 1}. **[${q.priority}]** ${q.question}`),
+          ]
+        : []),
     ].join('\n');
 
     await navigator.clipboard.writeText(md);
@@ -231,7 +240,7 @@ export function EditableBriefTab({
               <span className="font-medium">{emailSubject}</span>
             </div>
 
-            {p1Questions.length > 0 && (
+            {sortedQuestions.length > 0 && (
               <label className="inline-flex items-center gap-1.5 text-[11px] text-[#9AA0A6] cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -239,8 +248,8 @@ export function EditableBriefTab({
                   onChange={(e) => setIncludeQuestions(e.target.checked)}
                   className="accent-[#E3E3E3] rounded"
                 />
-                Include {p1Questions.length} P1 blocker{' '}
-                {p1Questions.length === 1 ? 'question' : 'questions'}
+                Include {sortedQuestions.length} P1–P3{' '}
+                {sortedQuestions.length === 1 ? 'question' : 'questions'}
               </label>
             )}
           </div>
@@ -262,6 +271,35 @@ export function EditableBriefTab({
               Edit fields →
             </button>
           </div>
+
+          {sortedQuestions.length > 0 && (
+            <div className="pt-3 border-t border-[#2E3033] space-y-2">
+              <div className="text-[11px] uppercase tracking-wider text-[#6E7277]">
+                Aligned Client Questions (P1 · P2 · P3)
+              </div>
+              <div className="space-y-1.5">
+                {sortedQuestions.map((q) => (
+                  <div
+                    key={q.id}
+                    className="flex items-start gap-2 rounded-lg bg-[#131314]/70 border border-[#2E3033] px-2.5 py-1.5 text-xs"
+                  >
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
+                        q.priority === 'P1'
+                          ? 'bg-[#F87171]/15 text-[#F87171]'
+                          : q.priority === 'P2'
+                            ? 'bg-[#F6AD55]/15 text-[#F6AD55]'
+                            : 'bg-[#8AB4F8]/15 text-[#8AB4F8]'
+                      }`}
+                    >
+                      {q.priority}
+                    </span>
+                    <span className="text-[#E3E3E3]/90 leading-snug">{q.question}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -395,6 +433,35 @@ export function EditableBriefTab({
               />
             </div>
           </div>
+
+          {sortedQuestions.length > 0 && (
+            <div className="pt-3 border-t border-[#2E3033] space-y-2">
+              <div className="text-[11px] uppercase tracking-wider text-[#6E7277]">
+                Aligned Client Questions (P1 · P2 · P3)
+              </div>
+              <div className="space-y-1.5">
+                {sortedQuestions.map((q) => (
+                  <div
+                    key={q.id}
+                    className="flex items-start gap-2 rounded-lg bg-[#131314]/70 border border-[#2E3033] px-2.5 py-1.5 text-xs"
+                  >
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
+                        q.priority === 'P1'
+                          ? 'bg-[#F87171]/15 text-[#F87171]'
+                          : q.priority === 'P2'
+                            ? 'bg-[#F6AD55]/15 text-[#F6AD55]'
+                            : 'bg-[#8AB4F8]/15 text-[#8AB4F8]'
+                      }`}
+                    >
+                      {q.priority}
+                    </span>
+                    <span className="text-[#E3E3E3]/90 leading-snug">{q.question}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
