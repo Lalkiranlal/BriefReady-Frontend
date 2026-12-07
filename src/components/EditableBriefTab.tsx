@@ -58,10 +58,10 @@ export function EditableBriefTab({
     onChangeBrief({ ...brief, [key]: value });
   };
 
-  const p1Questions = useMemo(
-    () => questions.filter((q) => q.priority === 'P1').slice(0, 4),
-    [questions]
-  );
+  const p1Questions = useMemo(() => {
+    const p1 = questions.filter((q) => q.priority === 'P1');
+    return (p1.length > 0 ? p1 : questions).slice(0, 4);
+  }, [questions]);
 
   const emailSubject = `Scope Confirmation — ${brief.projectTitle || 'Project Brief'}`;
 
