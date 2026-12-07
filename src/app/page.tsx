@@ -384,14 +384,6 @@ export default function HomePage() {
         providerPreference={providerPreference}
         onChangeProviderPreference={setProviderPreference}
         userEmail={currentUser?.email ?? null}
-        onReplayOnboarding={() => {
-          window.localStorage.removeItem('briefready_onboarded');
-          window.localStorage.removeItem('briefready_tour_done');
-          window.localStorage.removeItem('briefready_analysis_tour_done');
-          window.sessionStorage.removeItem('briefready_onboarding_step');
-          setOnboardingInitialStep(0);
-          setHasOnboarded(false);
-        }}
         onSignIn={() => {
           window.localStorage.removeItem('briefready_onboarded');
           window.sessionStorage.setItem('briefready_onboarding_step', '2');

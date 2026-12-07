@@ -44,7 +44,6 @@ interface AppDrawerProps {
   providerPreference: ProviderPreference;
   onChangeProviderPreference: (pref: ProviderPreference) => void;
   userEmail: string | null;
-  onReplayOnboarding: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -62,7 +61,6 @@ export function AppDrawer({
   providerPreference,
   onChangeProviderPreference,
   userEmail,
-  onReplayOnboarding,
   onSignIn,
   onSignOut,
 }: AppDrawerProps) {
@@ -271,7 +269,7 @@ export function AppDrawer({
                 </div>
               </div>
 
-              <div className="pt-2.5 border-t border-[#2E3033] space-y-2">
+              <div className="pt-2.5 border-t border-[#2E3033]">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-[#9AA0A6] truncate">
                     {userEmail ?? 'Signed in'}
@@ -287,16 +285,6 @@ export function AppDrawer({
                     Log out
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    onReplayOnboarding();
-                  }}
-                  className="w-full py-1.5 px-2.5 rounded-lg text-[11px] bg-[#131314] hover:bg-[#262729] border border-[#2E3033] text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors"
-                >
-                  Replay Launch & Onboarding
-                </button>
               </div>
             </div>
           </div>
