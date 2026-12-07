@@ -29,6 +29,7 @@ export type AuditDimension =
   | 'CLIENT_INPUTS'
   | 'STYLE_DIRECTION'
   | 'TIMELINE'
+  | 'BUDGET'
   | 'CONSTRAINTS'
   | 'DONE_CRITERIA';
 
@@ -133,6 +134,7 @@ export const DIMENSION_LABELS: Record<AuditDimension, string> = {
   CLIENT_INPUTS: 'Client-Supplied Inputs & Assets',
   STYLE_DIRECTION: 'Direction, Style & References',
   TIMELINE: 'Timeline & Milestones',
+  BUDGET: 'Budget, Rate & Payment Terms',
   CONSTRAINTS: 'Constraints, Formats & Revisions',
   DONE_CRITERIA: 'Definition of Done & Sign-Off',
 };
