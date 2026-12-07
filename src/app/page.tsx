@@ -539,9 +539,11 @@ export default function HomePage() {
                   {activeTab === 'audit' && (
                     <ScopeAuditTab
                       items={analysis.auditItems}
+                      roadblockers={analysis.roadblockers}
                       lenses={activeLenses}
                       enabledLensIds={enabledLensIds}
                       onHighlightQuote={(q) => setHighlightedQuote(q)}
+                      onJumpToQuestion={handleJumpToQuestion}
                     />
                   )}
                   {activeTab === 'plan' && (

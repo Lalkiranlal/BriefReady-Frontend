@@ -1,28 +1,33 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Quote } from 'lucide-react';
+import { ArrowUpRight, Quote } from 'lucide-react';
 import { FigmaIcon } from './FigmaIcon';
 import {
   DIMENSION_LABELS,
   getLensById,
   type DynamicRoleLens,
   type PerspectiveAuditItem,
+  type RoadblockerAlert,
 } from '@/types/brief';
 import { RoleFilterPills } from './RoleLensBar';
 
 interface ScopeAuditTabProps {
   items: PerspectiveAuditItem[];
+  roadblockers?: RoadblockerAlert[];
   lenses: DynamicRoleLens[];
   enabledLensIds: string[];
   onHighlightQuote: (quote: string | null) => void;
+  onJumpToQuestion?: (questionId: string) => void;
 }
 
 export function ScopeAuditTab({
   items,
+  roadblockers = [],
   lenses,
   enabledLensIds,
   onHighlightQuote,
+  onJumpToQuestion,
 }: ScopeAuditTabProps) {
   const [selectedLensId, setSelectedLensId] = useState<string | 'ALL'>('ALL');
 
@@ -31,13 +36,21 @@ export function ScopeAuditTab({
     [items, enabledLensIds]
   );
 
+  const roadblockerLens = useMemo(
+    () => lenses.find((l) => l.isRoadblocker || l.id.includes('ROADBLOCKER')),
+    [lenses]
+  );
+
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of teamItems) {
       map[item.lensId] = (map[item.lensId] ?? 0) + 1;
     }
+    if (roadblockerLens && (map[roadblockerLens.id] ?? 0) === 0 && roadblockers.length > 0) {
+      map[roadblockerLens.id] = roadblockers.length;
+    }
     return map;
-  }, [teamItems]);
+  }, [teamItems, roadblockerLens, roadblockers.length]);
 
   const filteredItems = useMemo(
     () =>
@@ -89,7 +102,42 @@ export function ScopeAuditTab({
         counts={counts}
       />
 
-      {filteredItems.length === 0 ? (
+      {selectedLensId === roadblockerLens?.id && filteredItems.length === 0 && roadblockers.length > 0 ? (
+        <div className="space-y-2.5">
+          {roadblockers.map((blocker, idx) => (
+            <div
+              key={`${blocker.title}-${idx}`}
+              className="rounded-xl border border-[#2E3033] bg-[#1E1F20] p-3.5 flex items-start justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase ${
+                      blocker.severity === 'HIGH'
+                        ? 'bg-[#F87171]/15 text-[#F87171]'
+                        : 'bg-[#F6AD55]/15 text-[#F6AD55]'
+                    }`}
+                  >
+                    {blocker.severity}
+                  </span>
+                  <span className="text-xs font-semibold text-[#E3E3E3]">{blocker.title}</span>
+                </div>
+                <p className="text-xs text-[#9AA0A6] leading-relaxed">{blocker.whyItStallsWork}</p>
+              </div>
+              {blocker.unblockingQuestionId && onJumpToQuestion && (
+                <button
+                  type="button"
+                  onClick={() => onJumpToQuestion(blocker.unblockingQuestionId)}
+                  className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#E3E3E3] hover:text-white bg-[#262729] hover:bg-[#2E3033] border border-[#3C3E42] px-2 py-1 rounded-md transition-colors cursor-pointer"
+                >
+                  <span>{blocker.unblockingQuestionId.toUpperCase()}</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-[#2E3033] bg-[#1E1F20] p-6 text-center text-xs text-[#9AA0A6]">
           No audit findings for the selected role lens.
         </div>
