@@ -30,6 +30,8 @@ interface AppDrawerProps {
   onNewAudit: () => void;
   domainMode: DomainPreset;
   onChangeDomainMode: (mode: DomainPreset) => void;
+  customDomainHint: string;
+  onChangeCustomDomainHint: (hint: string) => void;
   isDomainLocked: boolean;
   providerPreference: ProviderPreference;
   onChangeProviderPreference: (pref: ProviderPreference) => void;
@@ -46,6 +48,8 @@ export function AppDrawer({
   onNewAudit,
   domainMode,
   onChangeDomainMode,
+  customDomainHint,
+  onChangeCustomDomainHint,
   isDomainLocked,
   providerPreference,
   onChangeProviderPreference,
@@ -212,6 +216,19 @@ export function AppDrawer({
                     ▾
                   </span>
                 </div>
+                {domainMode === 'AUTO' && (
+                  <div className="mt-2">
+                    <input
+                      type="text"
+                      aria-label="Custom vertical hint"
+                      value={customDomainHint}
+                      disabled={isDomainLocked}
+                      onChange={(e) => onChangeCustomDomainHint(e.target.value)}
+                      placeholder="Optional vertical (e.g. 3D Motion, Photography)"
+                      className="w-full px-3 py-1.5 rounded-lg text-xs bg-[#131314] border border-[#2E3033] text-[#E3E3E3] placeholder:text-[#6E7277] disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-[#44474A]"
+                    />
+                  </div>
+                )}
                 {isDomainLocked && (
                   <p className="text-[10px] text-[#6E7277] mt-1.5">
                     Locked during an active audit. Click <span className="text-[#E3E3E3]">New Audit</span> to change domain.

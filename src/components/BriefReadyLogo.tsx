@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+
 interface BriefReadyLogoProps {
   animated?: boolean;
   className?: string;
@@ -72,28 +74,97 @@ export function BriefReadyLogo({ animated = false, className = 'h-7 w-auto' }: B
   );
 }
 
+const DEFAULT_THINKING_STEPS = [
+  'Detecting freelance vertical & domain context...',
+  'Spinning up 4 domain specialists + Roadblocker Finder...',
+  'Extracting verbatim quotes & flagging vague buzzwords...',
+  'Auditing 7 commercial & technical scope dimensions...',
+  'Building conditional project plan & client questions...',
+];
+
+interface GeminiThinkingDotsProps {
+  size?: 'sm' | 'md';
+  className?: string;
+}
+
+export function GeminiThinkingDots({ size = 'md', className = '' }: GeminiThinkingDotsProps) {
+  const dotSize = size === 'sm' ? 'h-1.5 w-1.5' : 'h-2 w-2';
+  const colors = [
+    'bg-[#8AB4F8] shadow-[0_0_8px_rgba(138,180,248,0.55)]',
+    'bg-[#A8C7FA] shadow-[0_0_8px_rgba(168,199,250,0.55)]',
+    'bg-[#10A37F] shadow-[0_0_8px_rgba(16,163,127,0.55)]',
+  ];
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${className}`} aria-hidden="true">
+      {colors.map((colorClass, idx) => (
+        <span
+          key={idx}
+          className={`rounded-full ${dotSize} ${colorClass} animate-br-gemini-dot`}
+          style={{ animationDelay: `${idx * 160}ms` }}
+        />
+      ))}
+    </span>
+  );
+}
+
 interface BriefReadyLoaderProps {
   label?: string;
   fullscreen?: boolean;
+  thinkingSteps?: string[];
 }
 
 export function BriefReadyLoader({
   label = 'Initializing Virtual Review Board...',
   fullscreen = false,
+  thinkingSteps = DEFAULT_THINKING_STEPS,
 }: BriefReadyLoaderProps) {
+  const [stepIndex, setStepIndex] = useState(0);
+
+  useEffect(() => {
+    if (fullscreen || thinkingSteps.length <= 1) return;
+    const interval = setInterval(() => {
+      setStepIndex((prev) => (prev + 1) % thinkingSteps.length);
+    }, 2200);
+    return () => clearInterval(interval);
+  }, [fullscreen, thinkingSteps]);
+
+  if (fullscreen) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#131314] flex flex-col items-center justify-center gap-6 px-6">
+        <BriefReadyLogo animated className="h-24 sm:h-28 w-auto" />
+        <p className="text-sm font-mono text-[#9AA0A6] tracking-wide">{label}</p>
+      </div>
+    );
+  }
+
+  const currentStep = thinkingSteps[stepIndex] ?? label;
+
   return (
-    <div
-      className={
-        fullscreen
-          ? 'fixed inset-0 z-50 bg-[#131314] flex flex-col items-center justify-center gap-6 px-6'
-          : 'rounded-xl border border-[#2E3033] bg-[#1E1F20] p-12 flex flex-col items-center justify-center gap-5 min-h-[380px]'
-      }
-    >
-      <BriefReadyLogo
-        animated
-        className={fullscreen ? 'h-24 sm:h-28 w-auto' : 'h-16 sm:h-20 w-auto'}
-      />
-      <p className="text-sm font-mono text-[#9AA0A6] tracking-wide">{label}</p>
+    <div className="rounded-xl border border-[#2E3033] bg-[#1E1F20] p-10 flex flex-col items-center justify-center gap-5 min-h-[380px] text-center">
+      <BriefReadyLogo animated className="h-14 sm:h-16 w-auto" />
+
+      <div className="inline-flex items-center gap-2.5 rounded-full border border-[#2E3033] bg-[#131314]/80 px-4 py-1.5">
+        <GeminiThinkingDots size="md" />
+        <span className="text-xs font-medium text-[#E3E3E3] tracking-wide">
+          Thinking
+        </span>
+      </div>
+
+      <div className="min-h-[24px] flex items-center justify-center">
+        <p
+          key={stepIndex}
+          className="text-xs sm:text-sm text-[#9AA0A6] tracking-wide animate-br-thinking-text max-w-md"
+        >
+          {currentStep}
+        </p>
+      </div>
+
+      <div className="w-full max-w-xs flex flex-col gap-2 mt-1" aria-hidden="true">
+        <div className="h-2 w-full rounded-full animate-br-gemini-shimmer" />
+        <div className="h-2 w-4/5 mx-auto rounded-full animate-br-gemini-shimmer" />
+        <div className="h-2 w-3/5 mx-auto rounded-full animate-br-gemini-shimmer" />
+      </div>
     </div>
   );
 }

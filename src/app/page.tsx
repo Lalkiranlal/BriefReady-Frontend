@@ -34,6 +34,7 @@ export default function HomePage() {
   const [rawRequest, setRawRequest] = useState<string>('');
   const [sampleId, setSampleId] = useState<string | undefined>(undefined);
   const [domainMode, setDomainMode] = useState<DomainPreset>('AUTO');
+  const [customDomainHint, setCustomDomainHint] = useState<string>('');
   const [providerPreference, setProviderPreference] = useState<ProviderPreference>('auto');
   const [enabledLensIds, setEnabledLensIds] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
@@ -125,7 +126,13 @@ export default function HomePage() {
       const res = await fetch(getApiUrl('/api/analyze'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rawRequest, domainMode, providerPreference, sampleId }),
+        body: JSON.stringify({
+          rawRequest,
+          domainMode,
+          customDomainHint: customDomainHint.trim() || undefined,
+          providerPreference,
+          sampleId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -227,6 +234,8 @@ export default function HomePage() {
           setDomainMode(nextDomain);
           window.localStorage.setItem('briefready_domain', nextDomain);
         }}
+        customDomainHint={customDomainHint}
+        onChangeCustomDomainHint={setCustomDomainHint}
         isDomainLocked={isDomainLocked}
         providerPreference={providerPreference}
         onChangeProviderPreference={setProviderPreference}
@@ -265,17 +274,25 @@ export default function HomePage() {
             <BriefReadyLogo className="h-7 w-auto" />
 
             {analysis && (
-              <div
-                data-tour="readiness-pill"
-                className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]"
-              >
-                <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
-                <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
-                  {analysis.readinessScore}%
-                </span>
-                <span className="text-[11px] text-[#6E7277] hidden sm:inline">
-                  · {analysis.readinessLabel}
-                </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {analysis.engagementType && analysis.engagementType !== 'FIXED_PROJECT' && (
+                  <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#262729] text-[#8AB4F8] border border-[#3C3E42]">
+                    {analysis.engagementType === 'RETAINER_ONGOING' ? 'Retainer' : 'Hourly / Advisory'}
+                  </span>
+                )}
+                <div
+                  data-tour="readiness-pill"
+                  title={`Model: ${analysis.meta.model}${analysis.meta.cached ? ' (cached)' : ''} · Downgraded quotes: ${analysis.meta.guardrailsDowngradedCount}`}
+                  className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]"
+                >
+                  <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
+                  <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
+                    {analysis.readinessScore}%
+                  </span>
+                  <span className="text-[11px] text-[#6E7277] hidden sm:inline">
+                    · {analysis.readinessLabel}
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -354,11 +371,10 @@ export default function HomePage() {
                         key={tab.key}
                         type="button"
                         onClick={() => setActiveTab(tab.key)}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
-                          active
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${active
                             ? 'border-[#E3E3E3] text-[#E3E3E3]'
                             : 'border-transparent text-[#9AA0A6] hover:text-[#E3E3E3]'
-                        }`}
+                          }`}
                       >
                         <FigmaIcon name={tab.icon} className="w-3.5 h-3.5" />
                         <span>{tab.label}</span>

@@ -64,6 +64,13 @@ export function ScopeAuditTab({
         </span>
       );
     }
+    if (status === 'NOT_APPLICABLE') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#262729] text-[#9AA0A6] border border-[#3C3E42]">
+          N/A
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F87171]/15 text-[#F87171] border border-[#F87171]/30">
         <FigmaIcon name="close" className="w-3 h-3" />

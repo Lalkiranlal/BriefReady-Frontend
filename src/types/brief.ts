@@ -32,7 +32,9 @@ export type AuditDimension =
   | 'CONSTRAINTS'
   | 'DONE_CRITERIA';
 
-export type AuditStatus = 'CONFIRMED' | 'UNCLEAR' | 'MISSING';
+export type EngagementType = 'FIXED_PROJECT' | 'RETAINER_ONGOING' | 'HOURLY_ADVISORY';
+
+export type AuditStatus = 'CONFIRMED' | 'UNCLEAR' | 'MISSING' | 'NOT_APPLICABLE';
 
 export interface PerspectiveAuditItem {
   dimension: AuditDimension;
@@ -98,6 +100,7 @@ export interface VagueTermHighlight {
 export interface AnalysisResponse {
   rawRequest: string;
   detectedDomain: string;
+  engagementType?: EngagementType;
   activeLenses: DynamicRoleLens[];
   readinessScore: number;
   readinessLabel: 'Ready to Quote' | 'Needs Clarification' | 'High Risk — Do Not Start';
@@ -111,6 +114,7 @@ export interface AnalysisResponse {
     model: string;
     mode: 'gemini' | 'demo';
     guardrailsDowngradedCount: number;
+    cached?: boolean;
   };
 }
 

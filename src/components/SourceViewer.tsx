@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getApiUrl } from '@/lib/api';
 import { FigmaIcon } from './FigmaIcon';
 import {
@@ -530,17 +531,21 @@ export function SourceViewer({
             const r = e.currentTarget.getBoundingClientRect();
             const cardRect = cardRef.current?.getBoundingClientRect();
             const tooltipWidth = 288;
+            const estimatedHeight = 92;
             const minLeft = cardRect ? cardRect.left + 12 : 16;
             const maxLeft = cardRect
               ? cardRect.right - tooltipWidth - 12
               : typeof window !== 'undefined'
                 ? window.innerWidth - tooltipWidth - 16
                 : r.left;
+            const fitsBelow =
+              typeof window === 'undefined' || r.bottom + 6 + estimatedHeight <= window.innerHeight - 12;
+            const y = fitsBelow ? r.bottom + 6 : Math.max(12, r.top - estimatedHeight - 6);
             setActiveTooltip({
               roleTitle: lens.roleTitle,
               reason: span.term.reason,
               x: Math.max(minLeft, Math.min(maxLeft, r.left)),
-              y: r.bottom + 6,
+              y,
             });
           }}
           onMouseLeave={() => setActiveTooltip(null)}
@@ -583,7 +588,7 @@ export function SourceViewer({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".docx,.pdf,.md,.markdown,.txt"
+        accept=".docx,.pdf,.md,.markdown,.txt,.csv"
         className="hidden"
         onChange={(e) => {
           const selected = e.target.files?.[0];
@@ -781,81 +786,88 @@ export function SourceViewer({
         </button>
       </div>
 
-      {/* Hover tooltip for vague terms */}
-      {activeTooltip && !userSelection && (
-        <div
-          role="tooltip"
-          style={{ top: activeTooltip.y, left: activeTooltip.x }}
-          className="fixed z-50 w-72 rounded-xl border border-[#44474A] bg-[#262729] p-3 shadow-2xl pointer-events-none"
-        >
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F6AD55] mb-1">
-            {activeTooltip.roleTitle}
-          </div>
-          <div className="text-xs text-[#E3E3E3] leading-relaxed">{activeTooltip.reason}</div>
-        </div>
-      )}
+      {/* Hover tooltip for vague terms (portaled to body so ancestor transforms never offset fixed coords) */}
+      {typeof document !== 'undefined' &&
+        activeTooltip &&
+        !userSelection &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{ top: activeTooltip.y, left: activeTooltip.x }}
+            className="fixed z-50 w-72 rounded-xl border border-[#44474A] bg-[#262729] p-3 shadow-2xl pointer-events-none"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#F6AD55] mb-1">
+              {activeTooltip.roleTitle}
+            </div>
+            <div className="text-xs text-[#E3E3E3] leading-relaxed">{activeTooltip.reason}</div>
+          </div>,
+          document.body
+        )}
 
       {/* Floating Inspector for user-highlighted section */}
-      {userSelection && (
-        <div
-          style={{ top: userSelection.y, left: userSelection.x }}
-          className="fixed z-50 w-76 rounded-xl border border-[#3C3E42] border-t-2 border-t-[#9AA0A6] bg-[#161719]/95 backdrop-blur-md p-3.5 shadow-2xl animate-br-fade-in"
-        >
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[#9AA0A6]">
-              Highlighted Section
-            </span>
-            <button
-              type="button"
-              onClick={() => setUserSelection(null)}
-              className="text-[#6E7277] hover:text-[#E3E3E3]"
-              aria-label="Clear highlight"
-            >
-              <FigmaIcon name="close" className="w-3 h-3" />
-            </button>
-          </div>
-
-          <p className="text-xs font-mono text-[#E3E3E3] line-clamp-2 mb-2 bg-[#1E1F20] px-2 py-1 rounded border border-[#2E3033]">
-            &ldquo;{userSelection.text}&rdquo;
-          </p>
-
-          {matchingAuditForSelection ? (
-            <div className="text-[11px] text-[#9AA0A6] mb-2.5 leading-snug">
-              <span className="text-[#E3E3E3] font-medium">
-                {DIMENSION_LABELS[matchingAuditForSelection.dimension]}:{' '}
+      {typeof document !== 'undefined' &&
+        userSelection &&
+        createPortal(
+          <div
+            style={{ top: userSelection.y, left: userSelection.x }}
+            className="fixed z-50 w-76 rounded-xl border border-[#3C3E42] border-t-2 border-t-[#9AA0A6] bg-[#161719]/95 backdrop-blur-md p-3.5 shadow-2xl animate-br-fade-in"
+          >
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#9AA0A6]">
+                Highlighted Section
               </span>
-              {matchingAuditForSelection.finding}
+              <button
+                type="button"
+                onClick={() => setUserSelection(null)}
+                className="text-[#6E7277] hover:text-[#E3E3E3]"
+                aria-label="Clear highlight"
+              >
+                <FigmaIcon name="close" className="w-3 h-3" />
+              </button>
             </div>
-          ) : (
-            <div className="text-[11px] text-[#6E7277] mb-2.5">
-              No direct audit citation matched this exact span.
-            </div>
-          )}
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E3033]">
-            <button
-              type="button"
-              onClick={async () => {
-                await navigator.clipboard.writeText(userSelection.text);
-                setUserSelection(null);
-              }}
-              className="text-[11px] text-[#9AA0A6] hover:text-[#E3E3E3]"
-            >
-              Copy quote
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('edit');
-                setUserSelection(null);
-              }}
-              className="text-[11px] font-medium text-[#E3E3E3] hover:text-white"
-            >
-              Insert in Edit →
-            </button>
-          </div>
-        </div>
-      )}
+            <p className="text-xs font-mono text-[#E3E3E3] line-clamp-2 mb-2 bg-[#1E1F20] px-2 py-1 rounded border border-[#2E3033]">
+              &ldquo;{userSelection.text}&rdquo;
+            </p>
+
+            {matchingAuditForSelection ? (
+              <div className="text-[11px] text-[#9AA0A6] mb-2.5 leading-snug">
+                <span className="text-[#E3E3E3] font-medium">
+                  {DIMENSION_LABELS[matchingAuditForSelection.dimension]}:{' '}
+                </span>
+                {matchingAuditForSelection.finding}
+              </div>
+            ) : (
+              <div className="text-[11px] text-[#6E7277] mb-2.5">
+                No direct audit citation matched this exact span.
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E3033]">
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(userSelection.text);
+                  setUserSelection(null);
+                }}
+                className="text-[11px] text-[#9AA0A6] hover:text-[#E3E3E3]"
+              >
+                Copy quote
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('edit');
+                  setUserSelection(null);
+                }}
+                className="text-[11px] font-medium text-[#E3E3E3] hover:text-white"
+              >
+                Insert in Edit →
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
