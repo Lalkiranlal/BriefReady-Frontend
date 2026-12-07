@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ArrowUp, FileText, Plus } from 'lucide-react';
 import { getApiUrl } from '@/lib/api';
+import { GeminiThinkingDots } from './BriefReadyLogo';
 import { FigmaIcon } from './FigmaIcon';
 import {
   DIMENSION_LABELS,
@@ -10,6 +12,7 @@ import {
   type ClientQuestion,
   type DynamicRoleLens,
   type PerspectiveAuditItem,
+  type SessionMessage,
   type VagueTermHighlight,
 } from '@/types/brief';
 
@@ -24,6 +27,9 @@ interface SourceViewerProps {
   questions: ClientQuestion[];
   lenses: DynamicRoleLens[];
   hasAnalysis: boolean;
+  isChatting?: boolean;
+  sessionMessages?: SessionMessage[];
+  onAppendContext?: (text: string) => void;
 }
 
 interface InlineSuggestion {
@@ -72,9 +78,13 @@ export function SourceViewer({
   questions,
   lenses,
   hasAnalysis,
+  isChatting = false,
+  sessionMessages = [],
+  onAppendContext,
 }: SourceViewerProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'evidence'>('edit');
   const [editSubMode, setEditSubMode] = useState<'inline' | 'raw'>('raw');
+  const [followUpText, setFollowUpText] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'docx' | 'pdf' | null>(null);
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
@@ -98,7 +108,26 @@ export function SourceViewer({
   const markRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const prevHasAnalysisRef = useRef<boolean>(hasAnalysis);
+
+  const followUpMessages = useMemo(
+    () => sessionMessages.filter((m) => m.kind !== 'initial'),
+    [sessionMessages]
+  );
+
+  useEffect(() => {
+    if (followUpMessages.length > 0) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [followUpMessages.length]);
+
+  const handleSendFollowUp = () => {
+    const trimmed = followUpText.trim();
+    if (!trimmed || isAnalyzing || isChatting || !onAppendContext) return;
+    onAppendContext(trimmed);
+    setFollowUpText('');
+  };
 
   useEffect(() => {
     const prev = prevHasAnalysisRef.current;
@@ -764,26 +793,113 @@ export function SourceViewer({
             </p>
           </div>
         )}
+
+        {/* ChatGPT-style Session Chat & Bot Thread (available all the time) */}
+        {(followUpMessages.length > 0 || isChatting) && (
+          <div className="mt-5 pt-4 border-t border-[#2E3033]/70 space-y-4">
+            {followUpMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                {msg.role === 'user' ? (
+                  <div className="max-w-[85%] rounded-2xl bg-[#2B2C2F] px-3.5 py-2 text-xs leading-relaxed text-[#E3E3E3]">
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </div>
+                ) : (
+                  <div className="max-w-[95%] px-1 py-0.5 text-xs leading-relaxed text-[#E3E3E3]/90">
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+            {isChatting && (
+              <div className="flex justify-start px-1 py-1">
+                <GeminiThinkingDots size="sm" />
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+        )}
       </div>
 
-      {/* Action Footer */}
-      <div className="px-4 py-2.5 border-t border-[#2E3033] bg-[#131314]/40 flex items-center justify-between gap-3">
-        <span className="text-[11px] text-[#6E7277] truncate">
-          {uploadedFilename ? (
-            <span className="font-mono text-[#9AA0A6]">{uploadedFilename}</span>
-          ) : (
-            '.docx · .pdf · .md'
+      {/* ChatGPT-style Minimal Composer */}
+      <div data-tour="chat-composer" className="px-3 pb-3 pt-1">
+        <div className="rounded-3xl bg-[#262729] border border-[#36383B] px-3.5 py-2.5 focus-within:border-[#52555A] transition-colors">
+          {uploadedFilename && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full bg-[#1B1C1E] border border-[#36383B] text-[11px] text-[#E3E3E3]">
+                <FileText className="w-3 h-3 text-[#8AB4F8] shrink-0" />
+                <span className="truncate font-mono max-w-[220px]">{uploadedFilename}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadedFilename(null)}
+                  className="text-[#6E7277] hover:text-[#E3E3E3] ml-0.5 leading-none"
+                  aria-label="Dismiss filename"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
           )}
-        </span>
-        <button
-          type="button"
-          onClick={onAnalyze}
-          disabled={isAnalyzing || !rawRequest.trim()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-[#E3E3E3] hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed text-[#131314] transition-colors whitespace-nowrap"
-        >
-          <FigmaIcon name="star" className="w-3.5 h-3.5" />
-          {isAnalyzing ? 'Auditing...' : 'Run Virtual Review'}
-        </button>
+          <textarea
+            rows={1}
+            value={followUpText}
+            disabled={isAnalyzing || isChatting}
+            onChange={(e) => setFollowUpText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendFollowUp();
+              }
+            }}
+            placeholder={
+              hasAnalysis
+                ? 'Message BriefReady or add client updates...'
+                : 'Message BriefReady...'
+            }
+            className="w-full bg-transparent px-0.5 py-0.5 text-xs leading-relaxed text-[#E3E3E3] placeholder:text-[#8E9196] resize-none focus:outline-none disabled:opacity-50 max-h-28 overflow-y-auto"
+          />
+          <div className="flex items-center justify-between gap-2 pt-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading || isAnalyzing}
+                title="Attach .docx, .pdf, .md, or .csv"
+                aria-label="Attach file"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-[#343639] transition-colors disabled:opacity-40"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              {(!hasAnalysis || viewMode === 'edit') && rawRequest.trim() && (
+                <button
+                  type="button"
+                  onClick={onAnalyze}
+                  disabled={isAnalyzing}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition-colors whitespace-nowrap disabled:opacity-40 ${
+                    !hasAnalysis
+                      ? 'bg-[#E3E3E3] hover:bg-white text-[#131314]'
+                      : 'bg-[#343639] hover:bg-[#424549] text-[#E3E3E3]'
+                  }`}
+                >
+                  <FigmaIcon name="star" className="w-3 h-3" />
+                  {isAnalyzing ? 'Auditing...' : hasAnalysis ? 'Re-run' : 'Run Review'}
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSendFollowUp}
+              disabled={isAnalyzing || isChatting || !followUpText.trim() || !onAppendContext}
+              aria-label="Send message"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#E3E3E3] hover:bg-white disabled:bg-[#3A3C3F] disabled:text-[#6E7277] disabled:cursor-not-allowed text-[#131314] transition-colors shrink-0"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Hover tooltip for vague terms (portaled to body so ancestor transforms never offset fixed coords) */}

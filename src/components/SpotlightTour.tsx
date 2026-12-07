@@ -14,28 +14,35 @@ export const WORKSPACE_TOUR_STEPS: TourStep[] = [
     target: 'source-pane',
     title: '1 · Paste or Upload Any Brief',
     story:
-      'Drop raw WhatsApp/email inquiries or upload .docx, .pdf, and .md files. BriefReady never invents requirements—only verbatim quotes enter the brief.',
+      'Drop raw WhatsApp/email inquiries or upload .docx, .pdf, .md, and .csv files. BriefReady never invents requirements—only verbatim quotes enter the brief.',
+    placement: 'right',
+  },
+  {
+    target: 'chat-composer',
+    title: '2 · BriefReady Assistant & Context',
+    story:
+      'Chat directly with the BriefReady bot, ask about risks or client replies, or append follow-up details anytime—your session context stays intact.',
     placement: 'right',
   },
   {
     target: 'settings-trigger',
-    title: '2 · Domain & Audit Settings',
+    title: '3 · Domain & Custom Verticals',
     story:
-      'Open Settings to choose your Domain Detection Mode (Auto-Detect or a locked vertical) and switch AI provider failover.',
+      'Open Settings to choose Auto-Detect (with an optional custom vertical hint), lock a preset domain, or switch AI provider failover.',
     placement: 'right',
   },
   {
     target: 'review-pane',
-    title: '3 · 5-Perspective Review Board',
+    title: '4 · 5-Perspective Review Board',
     story:
       'One pass spins up 4 domain specialists plus Roadblocker Radar, conditional tasks, and Email/WhatsApp client questions.',
     placement: 'left',
   },
   {
     target: 'app-drawer',
-    title: '4 · History & Multi-AI Failover',
+    title: '5 · Saved Sessions & History',
     story:
-      'Expand the left rail for session history, New Audit, and Settings to switch between Gemini, Groq, SambaNova, OpenRouter, and NVIDIA.',
+      'Expand the left rail to revisit Firestore-saved audits with their full chat context, start a New Audit, or adjust settings.',
     placement: 'right',
   },
 ];
@@ -45,7 +52,7 @@ export const ANALYSIS_TOUR_STEPS: TourStep[] = [
     target: 'readiness-pill',
     title: '1 · Scope Readiness Score',
     story:
-      'A deterministic 0–100% clarity gauge showing how safe it is to quote or start work based on confirmed evidence.',
+      'A deterministic 0–100% clarity gauge across all 7 dimensions (automatically excluding N/A items for retainers or hourly advisory work).',
     placement: 'bottom',
   },
   {
@@ -82,6 +89,13 @@ export const ANALYSIS_TOUR_STEPS: TourStep[] = [
     story:
       'Refine project details inline and check off confirmed deliverables once client answers are locked in.',
     placement: 'left',
+  },
+  {
+    target: 'chat-composer',
+    title: '7 · Follow-up Chat & Live Updates',
+    story:
+      'Append client replies, budget, or timeline updates here to re-audit and update your Readiness Score while keeping full session history.',
+    placement: 'right',
   },
 ];
 

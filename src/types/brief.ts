@@ -97,6 +97,15 @@ export interface VagueTermHighlight {
   lensId: string;
 }
 
+export interface SessionMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: number;
+  kind?: 'initial' | 'append' | 'update';
+  readinessScore?: number;
+}
+
 export interface AnalysisResponse {
   rawRequest: string;
   detectedDomain: string;

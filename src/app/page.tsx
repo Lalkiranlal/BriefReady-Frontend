@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
+import { loadUserSessions, saveUserSession, type StoredAuditSession } from '@/lib/sessions';
 import {
   type AnalysisResponse,
   type DomainPreset,
   type DynamicRoleLens,
   type EditableBrief,
+  type SessionMessage,
 } from '@/types/brief';
 import { getApiUrl } from '@/lib/api';
 import { BriefReadyLoader, BriefReadyLogo } from '@/components/BriefReadyLogo';
@@ -39,10 +41,12 @@ export default function HomePage() {
   const [enabledLensIds, setEnabledLensIds] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isChatting, setIsChatting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [history, setHistory] = useState<AuditHistoryItem[]>([]);
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
+  const [sessionMessages, setSessionMessages] = useState<SessionMessage[]>([]);
 
   const [activeTab, setActiveTab] = useState<TabKey>('audit');
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
@@ -65,6 +69,21 @@ export default function HomePage() {
 
     const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
       setCurrentUser(user);
+
+      void loadUserSessions(user?.uid ?? null).then((sessions) => {
+        setHistory(
+          sessions.map((s) => ({
+            id: s.id,
+            title: s.title,
+            domain: s.domain,
+            readinessScore: s.readinessScore,
+            analysis: s.analysis,
+            messages: s.messages,
+            domainMode: s.domainMode,
+            customDomainHint: s.customDomainHint,
+          }))
+        );
+      });
 
       if (!authReady) {
         authReady = true;
@@ -100,6 +119,7 @@ export default function HomePage() {
     setAnalysis(null);
     setEnabledLensIds([]);
     setActiveHistoryId(null);
+    setSessionMessages([]);
     setError(null);
     setHighlightedQuote(null);
     setFocusedQuestionId(null);
@@ -111,12 +131,20 @@ export default function HomePage() {
     setAnalysis(item.analysis);
     setEnabledLensIds(item.analysis.activeLenses.map((l) => l.id));
     setActiveHistoryId(item.id);
+    setSessionMessages(item.messages ?? []);
+    if (item.domainMode) setDomainMode(item.domainMode);
+    if (item.customDomainHint !== undefined) setCustomDomainHint(item.customDomainHint);
     setError(null);
     setHighlightedQuote(null);
     setFocusedQuestionId(null);
   };
 
-  const handleAnalyze = async () => {
+  const runAnalysis = async (
+    requestText: string,
+    incomingMessages: SessionMessage[],
+    existingSessionId: string | null,
+    isAppend = false
+  ) => {
     setIsAnalyzing(true);
     setError(null);
     setHighlightedQuote(null);
@@ -127,11 +155,11 @@ export default function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          rawRequest,
+          rawRequest: requestText,
           domainMode,
           customDomainHint: customDomainHint.trim() || undefined,
           providerPreference,
-          sampleId,
+          sampleId: isAppend ? undefined : sampleId,
         }),
       });
       const data = await res.json();
@@ -143,16 +171,49 @@ export default function HomePage() {
       setAnalysis(result);
       setEnabledLensIds(result.activeLenses.map((l) => l.id));
 
-      const itemId = `${Date.now()}`;
+      const finalMessages: SessionMessage[] = isAppend
+        ? [
+            ...incomingMessages,
+            {
+              id: `msg-${Date.now()}-assistant`,
+              role: 'assistant',
+              kind: 'update',
+              readinessScore: result.readinessScore,
+              content: `Updated Readiness to ${result.readinessScore}% (${result.readinessLabel}) · ${result.roadblockers.length} blocker${result.roadblockers.length === 1 ? '' : 's'} remaining.`,
+              timestamp: Date.now(),
+            },
+          ]
+        : incomingMessages;
+
+      setSessionMessages(finalMessages);
+
+      const sessionId = existingSessionId || `session-${Date.now()}`;
       const newEntry: AuditHistoryItem = {
-        id: itemId,
+        id: sessionId,
         title: result.brief.projectTitle || 'Untitled Audit',
         domain: result.detectedDomain,
         readinessScore: result.readinessScore,
         analysis: result,
+        messages: finalMessages,
+        domainMode,
+        customDomainHint: customDomainHint.trim() || undefined,
       };
-      setHistory((prev) => [newEntry, ...prev]);
-      setActiveHistoryId(itemId);
+      setHistory((prev) => [newEntry, ...prev.filter((h) => h.id !== sessionId)]);
+      setActiveHistoryId(sessionId);
+
+      const stored: StoredAuditSession = {
+        id: sessionId,
+        title: newEntry.title,
+        domain: newEntry.domain,
+        domainMode,
+        customDomainHint: customDomainHint.trim() || undefined,
+        readinessScore: result.readinessScore,
+        rawRequest: requestText,
+        messages: finalMessages,
+        analysis: result,
+        updatedAt: Date.now(),
+      };
+      void saveUserSession(currentUser?.uid ?? null, stored);
 
       if (window.localStorage.getItem('briefready_analysis_tour_done') !== 'true') {
         setShowTour(false);
@@ -163,6 +224,98 @@ export default function HomePage() {
       setError('Network error while contacting /api/analyze.');
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  const handleAnalyze = async () => {
+    const initialMessages: SessionMessage[] = [
+      {
+        id: `msg-${Date.now()}-initial`,
+        role: 'user',
+        kind: 'initial',
+        content: rawRequest,
+        timestamp: Date.now(),
+      },
+    ];
+    await runAnalysis(rawRequest, initialMessages, activeHistoryId, false);
+  };
+
+  const handleAppendContext = async (appendText: string) => {
+    const userMsg: SessionMessage = {
+      id: `msg-${Date.now()}-user`,
+      role: 'user',
+      kind: 'append',
+      content: appendText,
+      timestamp: Date.now(),
+    };
+    const nextMessages: SessionMessage[] = [...sessionMessages, userMsg];
+    setSessionMessages(nextMessages);
+    setIsChatting(true);
+    setError(null);
+
+    try {
+      const chatRes = await fetch(getApiUrl('/api/chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: appendText,
+          rawRequest,
+          analysis,
+          history: nextMessages.map((m) => ({ role: m.role, content: m.content })),
+          providerPreference,
+        }),
+      });
+      const chatData = (await chatRes.json()) as {
+        reply?: string;
+        shouldReanalyze?: boolean;
+        error?: string;
+      };
+
+      const botReplyText =
+        chatRes.ok && chatData.reply
+          ? chatData.reply
+          : chatData.error || 'I noted that update.';
+
+      const botMsg: SessionMessage = {
+        id: `msg-${Date.now()}-bot`,
+        role: 'assistant',
+        kind: 'update',
+        content: botReplyText,
+        timestamp: Date.now(),
+      };
+      const withBotReply = [...nextMessages, botMsg];
+      setSessionMessages(withBotReply);
+      setIsChatting(false);
+
+      if (chatData.shouldReanalyze) {
+        const updatedRequest = rawRequest.trim()
+          ? `${rawRequest.trim()}\n\n--- Follow-up Update ---\n${appendText}`
+          : appendText;
+        setRawRequest(updatedRequest);
+        setSampleId(undefined);
+        await runAnalysis(updatedRequest, withBotReply, activeHistoryId, true);
+      } else if (analysis && activeHistoryId) {
+        const stored: StoredAuditSession = {
+          id: activeHistoryId,
+          title: analysis.brief.projectTitle || 'Untitled Audit',
+          domain: analysis.detectedDomain,
+          domainMode,
+          customDomainHint: customDomainHint.trim() || undefined,
+          readinessScore: analysis.readinessScore,
+          rawRequest,
+          messages: withBotReply,
+          analysis,
+          updatedAt: Date.now(),
+        };
+        setHistory((prev) =>
+          prev.map((h) => (h.id === activeHistoryId ? { ...h, messages: withBotReply } : h))
+        );
+        void saveUserSession(currentUser?.uid ?? null, stored);
+      }
+    } catch {
+      setError('Network error while contacting /api/chat.');
+    } finally {
+      setIsChatting(false);
     }
   };
 
@@ -319,6 +472,9 @@ export default function HomePage() {
               questions={analysis?.questions ?? []}
               lenses={activeLenses}
               hasAnalysis={Boolean(analysis)}
+              isChatting={isChatting}
+              sessionMessages={sessionMessages}
+              onAppendContext={handleAppendContext}
             />
           </div>
 

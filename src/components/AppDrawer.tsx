@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { DOMAIN_OPTIONS, type AnalysisResponse, type DomainPreset } from '@/types/brief';
+import {
+  DOMAIN_OPTIONS,
+  type AnalysisResponse,
+  type DomainPreset,
+  type SessionMessage,
+} from '@/types/brief';
 import { FigmaIcon } from './FigmaIcon';
 
 export interface AuditHistoryItem {
@@ -10,6 +15,9 @@ export interface AuditHistoryItem {
   domain: string;
   readinessScore: number;
   analysis: AnalysisResponse;
+  messages?: SessionMessage[];
+  domainMode?: DomainPreset;
+  customDomainHint?: string;
 }
 
 export type ProviderPreference =
