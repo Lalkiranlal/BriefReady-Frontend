@@ -88,12 +88,9 @@ export default function HomePage() {
       if (!authReady) {
         authReady = true;
         const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
-        const isGuestSession = window.sessionStorage.getItem('briefready_guest_session') === 'true';
         const savedTourDone = window.localStorage.getItem('briefready_tour_done') === 'true';
 
-        // Authenticated users enter workspace only if they completed onboarding;
-        // guests stay in workspace only for their active tab session.
-        const shouldEnterWorkspace = Boolean((user && savedOnboarded) || isGuestSession);
+        const shouldEnterWorkspace = Boolean(user && savedOnboarded);
         setHasOnboarded(shouldEnterWorkspace);
         if (shouldEnterWorkspace && !savedTourDone) {
           setShowTour(true);
@@ -355,16 +352,10 @@ export default function HomePage() {
         initialDomain={domainMode}
         initialStep={onboardingInitialStep}
         currentUser={currentUser}
-        onComplete={(selectedDomain, mode) => {
+        onComplete={(selectedDomain) => {
           setDomainMode(selectedDomain);
           window.localStorage.setItem('briefready_domain', selectedDomain);
-          if (mode === 'auth') {
-            window.localStorage.setItem('briefready_onboarded', 'true');
-            window.sessionStorage.removeItem('briefready_guest_session');
-          } else {
-            window.sessionStorage.setItem('briefready_guest_session', 'true');
-            window.localStorage.removeItem('briefready_onboarded');
-          }
+          window.localStorage.setItem('briefready_onboarded', 'true');
           setHasOnboarded(true);
           if (window.localStorage.getItem('briefready_tour_done') !== 'true') {
             setShowTour(true);
@@ -397,14 +388,12 @@ export default function HomePage() {
           window.localStorage.removeItem('briefready_onboarded');
           window.localStorage.removeItem('briefready_tour_done');
           window.localStorage.removeItem('briefready_analysis_tour_done');
-          window.sessionStorage.removeItem('briefready_guest_session');
           window.sessionStorage.removeItem('briefready_onboarding_step');
           setOnboardingInitialStep(0);
           setHasOnboarded(false);
         }}
         onSignIn={() => {
           window.localStorage.removeItem('briefready_onboarded');
-          window.sessionStorage.removeItem('briefready_guest_session');
           window.sessionStorage.setItem('briefready_onboarding_step', '2');
           setOnboardingInitialStep(2);
           setHasOnboarded(false);
@@ -412,7 +401,6 @@ export default function HomePage() {
         onSignOut={() => {
           void signOut(getFirebaseAuth());
           window.localStorage.removeItem('briefready_onboarded');
-          window.sessionStorage.removeItem('briefready_guest_session');
           window.sessionStorage.setItem('briefready_onboarding_step', '2');
           setOnboardingInitialStep(2);
           setHasOnboarded(false);
@@ -424,7 +412,19 @@ export default function HomePage() {
         {/* Minimalistic Top Bar */}
         <header className="border-b border-[#2E3033] bg-[#131314]/90 backdrop-blur sticky top-0 z-20">
           <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex items-center justify-between gap-4">
-            <BriefReadyLogo className="h-7 w-auto" />
+            <div className="flex items-center gap-3 min-w-0">
+              <BriefReadyLogo className="h-7 w-auto shrink-0" />
+              {currentUser && (
+                <span className="text-xs text-[#9AA0A6] truncate hidden sm:inline">
+                  Welcome,{' '}
+                  <span className="text-[#E3E3E3] font-medium">
+                    {currentUser.displayName?.trim().split(/\s+/)[0] ||
+                      currentUser.email?.split('@')[0] ||
+                      'there'}
+                  </span>
+                </span>
+              )}
+            </div>
 
             {analysis && (
               <div className="flex items-center gap-2 flex-wrap">

@@ -15,7 +15,7 @@ interface OnboardingFlowProps {
   initialDomain: DomainPreset;
   initialStep?: 0 | 1 | 2;
   currentUser: User | null;
-  onComplete: (selectedDomain: DomainPreset, mode: 'auth' | 'guest') => void;
+  onComplete: (selectedDomain: DomainPreset) => void;
 }
 
 const FIELD_OPTIONS = DOMAIN_OPTIONS.filter((opt) => opt.value !== 'AUTO');
@@ -108,7 +108,7 @@ export function OnboardingFlow({
     );
   };
 
-  const finishOnboarding = (mode: 'auth' | 'guest') => {
+  const finishOnboarding = () => {
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('briefready_onboarding_step');
       if (selectedSpecialties.length > 0) {
@@ -118,7 +118,7 @@ export function OnboardingFlow({
         );
       }
     }
-    onComplete(selectedDomain, mode);
+    onComplete(selectedDomain);
   };
 
   const handleGoogleSignIn = async () => {
@@ -126,7 +126,7 @@ export function OnboardingFlow({
     setAuthError(null);
     try {
       await signInWithPopup(getFirebaseAuth(), googleProvider);
-      finishOnboarding('auth');
+      finishOnboarding();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
       setAuthError(msg.replace('Firebase: ', ''));
@@ -147,7 +147,7 @@ export function OnboardingFlow({
       } else {
         await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
       }
-      finishOnboarding('auth');
+      finishOnboarding();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
       setAuthError(msg.replace('Firebase: ', ''));
@@ -276,18 +276,9 @@ export function OnboardingFlow({
                 >
                   Get started →
                 </button>
-                <div className="flex flex-col items-start gap-2">
-                  <button
-                    type="button"
-                    onClick={() => finishOnboarding(currentUser ? 'auth' : 'guest')}
-                    className="text-[13px] text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
-                  >
-                    Skip setup and open workbench
-                  </button>
-                  <p className="text-xs text-[#6E7277]">
-                    Your craft. Your context. A better brief.
-                  </p>
-                </div>
+                <p className="text-xs text-[#6E7277]">
+                  Your craft. Your context. A better brief.
+                </p>
               </div>
             </div>
           )}
@@ -469,7 +460,7 @@ export function OnboardingFlow({
                       </button>
                       <button
                         type="button"
-                        onClick={() => (currentUser ? finishOnboarding('auth') : goToStep(2))}
+                        onClick={() => (currentUser ? finishOnboarding() : goToStep(2))}
                         className="px-5 py-2.5 rounded-[10px] text-xs font-semibold bg-[#E3E3E3] hover:bg-white text-[#131314] transition-all active:scale-[0.98] cursor-pointer"
                       >
                         {currentUser ? 'Open workbench →' : 'Continue →'}
@@ -491,7 +482,7 @@ export function OnboardingFlow({
                     : 'Create your BriefReady account.'}
                 </h2>
                 <p className="text-sm text-[#9AA0A6]">
-                  Sign in to sync your work, or continue as a guest.
+                  Sign in with Google or email to sync your sessions.
                 </p>
               </div>
 
@@ -594,13 +585,6 @@ export function OnboardingFlow({
                   className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
                 >
                   ← Back
-                </button>
-                <button
-                  type="button"
-                  onClick={() => finishOnboarding('guest')}
-                  className="text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
-                >
-                  Continue as guest →
                 </button>
               </div>
             </div>

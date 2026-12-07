@@ -93,7 +93,7 @@ export function AppDrawer({
     <aside
       data-tour="app-drawer"
       style={{ width: expanded ? `${width}px` : '56px' }}
-      className="relative shrink-0 border-r border-[#2E3033] bg-[#161719] flex flex-col justify-between select-none transition-[width] duration-150 ease-out z-40"
+      className="sticky top-0 h-screen shrink-0 border-r border-[#2E3033] bg-[#161719] flex flex-col justify-between select-none transition-[width] duration-150 ease-out z-40"
     >
       {/* Top Section */}
       <div className="flex flex-col gap-1 p-2">
@@ -273,29 +273,19 @@ export function AppDrawer({
 
               <div className="pt-2.5 border-t border-[#2E3033] space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#6E7277] truncate">
-                    {userEmail ? userEmail : 'Guest Session'}
+                  <span className="text-[#9AA0A6] truncate">
+                    {userEmail ?? 'Signed in'}
                   </span>
-                  {userEmail ? (
-                    <button
-                      type="button"
-                      onClick={onSignOut}
-                      className="text-[#F87171] hover:underline shrink-0 ml-2 cursor-pointer"
-                    >
-                      Sign out
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        onSignIn();
-                      }}
-                      className="text-[#E3E3E3] hover:underline shrink-0 ml-2 cursor-pointer"
-                    >
-                      Sign in
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      onSignOut();
+                    }}
+                    className="text-[#F87171] hover:underline font-medium shrink-0 ml-2 cursor-pointer"
+                  >
+                    Log out
+                  </button>
                 </div>
                 <button
                   type="button"
