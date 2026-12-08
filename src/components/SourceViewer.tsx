@@ -46,6 +46,30 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-[#F1F3F4]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1 py-0.5 rounded bg-[#262729] text-[#E3E3E3] font-mono text-[11px]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part;
+  });
+}
+
 function findQuoteSpan(source: string, rawPhrase: string): { start: number; end: number } | null {
   const cleaned = rawPhrase
     .trim()
@@ -681,8 +705,8 @@ export function SourceViewer({
             <span>{isUploading ? 'Parsing...' : 'Upload'}</span>
           </button>
 
-          <div className="flex items-center rounded-lg bg-[#131314] p-0.5 border border-[#2E3033]">
-            {hasAnalysis && (
+          {hasAnalysis ? (
+            <div className="flex items-center rounded-lg bg-[#131314] p-0.5 border border-[#2E3033]">
               <button
                 type="button"
                 onClick={() => {
@@ -698,7 +722,25 @@ export function SourceViewer({
                 <FigmaIcon name="eye" className="w-3.5 h-3.5" />
                 Evidence
               </button>
-            )}
+              <button
+                type="button"
+                data-tour="edit-button"
+                onClick={() => {
+                  setViewMode('edit');
+                  setUserSelection(null);
+                  setIsEditorZoomed(true);
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors whitespace-nowrap ${
+                  viewMode === 'edit'
+                    ? 'bg-[#262729] text-[#E3E3E3]'
+                    : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
+                }`}
+              >
+                <FigmaIcon name="edit" className="w-3.5 h-3.5" />
+                Edit
+              </button>
+            </div>
+          ) : (
             <button
               type="button"
               data-tour="edit-button"
@@ -707,16 +749,12 @@ export function SourceViewer({
                 setUserSelection(null);
                 setIsEditorZoomed(true);
               }}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors whitespace-nowrap ${
-                viewMode === 'edit'
-                  ? 'bg-[#262729] text-[#E3E3E3]'
-                  : 'text-[#9AA0A6] hover:text-[#E3E3E3]'
-              }`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-[#262729] hover:bg-[#2E3033] text-[#E3E3E3] border border-[#2E3033] transition-colors whitespace-nowrap"
             >
               <FigmaIcon name="edit" className="w-3.5 h-3.5" />
               Edit
             </button>
-          </div>
+          )}
         </div>
       </div>
 
@@ -815,11 +853,11 @@ export function SourceViewer({
 
                   {msg.role === 'user' ? (
                     <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#2B2C2F] border border-[#3C3E42]/60 px-3.5 py-2 text-xs leading-relaxed text-[#E3E3E3]">
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <p className="whitespace-pre-wrap">{renderInlineMarkdown(msg.content)}</p>
                     </div>
                   ) : (
                     <div className="max-w-[88%] rounded-2xl rounded-tl-sm bg-[#161719] border border-[#2E3033] px-3.5 py-2.5 text-xs leading-relaxed text-[#E3E3E3]/95">
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <p className="whitespace-pre-wrap">{renderInlineMarkdown(msg.content)}</p>
                     </div>
                   )}
                 </div>
