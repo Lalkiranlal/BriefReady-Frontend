@@ -6,6 +6,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
 import { loadUserSessions, saveUserSession, type StoredAuditSession } from '@/lib/sessions';
 import {
+  DIMENSION_LABELS,
   type AnalysisResponse,
   type DomainPreset,
   type DynamicRoleLens,
@@ -51,6 +52,7 @@ export default function HomePage() {
   const [blockerNotes, setBlockerNotes] = useState<Record<string, string>>({});
 
   const [activeTab, setActiveTab] = useState<TabKey>('audit');
+  const [showReadinessBreakdown, setShowReadinessBreakdown] = useState(false);
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
   const [leftPaneWidthPct, setLeftPaneWidthPct] = useState<number>(42);
@@ -398,12 +400,48 @@ export default function HomePage() {
     setAnalysis({ ...analysis, brief: updated });
   };
 
+  // Recalculate effective readiness when user marks HIGH blockers as Intentional
+  const unresolvedHighBlockers = (analysis?.roadblockers ?? []).filter(
+    (b) => b.severity === 'HIGH' && !blockerNotes[b.title]
+  ).length;
+
+  const effectiveReadinessScore = (() => {
+    if (!analysis) return 0;
+    const bd = analysis.readinessBreakdown;
+    if (!bd) return analysis.readinessScore;
+    const activeHighPenalty = Math.min(15, unresolvedHighBlockers * 5);
+    let score = Math.max(0, bd.rawWeightedScore - activeHighPenalty - bd.vagueTermPenalty);
+    if (unresolvedHighBlockers > 0) score = Math.min(74, score);
+    return score;
+  })();
+
+  const effectiveMissingGates = (() => {
+    if (!analysis?.readinessBreakdown) return [];
+    const baseGates = analysis.readinessBreakdown.missingGates.filter(
+      (g) => !g.includes('HIGH roadblocker')
+    );
+    if (unresolvedHighBlockers > 0) {
+      baseGates.unshift(
+        `${unresolvedHighBlockers} unresolved HIGH roadblocker${unresolvedHighBlockers > 1 ? 's' : ''}`
+      );
+    }
+    return baseGates;
+  })();
+
+  const effectiveReadinessLabel: AnalysisResponse['readinessLabel'] = !analysis
+    ? 'High Risk — Do Not Start'
+    : effectiveReadinessScore >= 75 && effectiveMissingGates.length === 0
+      ? 'Ready to Quote'
+      : effectiveReadinessScore >= 40
+        ? 'Needs Clarification'
+        : 'High Risk — Do Not Start';
+
   const scoreColor =
     !analysis
       ? 'text-[#9AA0A6]'
-      : analysis.readinessScore >= 75
+      : effectiveReadinessScore >= 75 && effectiveMissingGates.length === 0
         ? 'text-[#10A37F]'
-        : analysis.readinessScore >= 40
+        : effectiveReadinessScore >= 40
           ? 'text-[#F6AD55]'
           : 'text-[#F87171]';
 
@@ -487,25 +525,111 @@ export default function HomePage() {
             </div>
 
             {analysis && (
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative flex items-center gap-2 flex-wrap">
                 {analysis.engagementType && analysis.engagementType !== 'FIXED_PROJECT' && (
                   <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#262729] text-[#8AB4F8] border border-[#3C3E42]">
                     {analysis.engagementType === 'RETAINER_ONGOING' ? 'Retainer' : 'Hourly / Advisory'}
                   </span>
                 )}
-                <div
+                <button
+                  type="button"
                   data-tour="readiness-pill"
-                  title={`Model: ${analysis.meta.model}${analysis.meta.cached ? ' (cached)' : ''} · Downgraded quotes: ${analysis.meta.guardrailsDowngradedCount}`}
-                  className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] border border-[#2E3033]"
+                  onClick={() => setShowReadinessBreakdown((v) => !v)}
+                  title={`Click for breakdown · Model: ${analysis.meta.model}${analysis.meta.cached ? ' (cached)' : ''}`}
+                  className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#1E1F20] hover:bg-[#262729] border border-[#2E3033] transition-colors cursor-pointer"
                 >
                   <span className="text-[11px] text-[#9AA0A6]">Readiness</span>
                   <span className={`text-xs font-mono font-semibold ${scoreColor}`}>
-                    {analysis.readinessScore}%
+                    {effectiveReadinessScore}%
                   </span>
                   <span className="text-[11px] text-[#6E7277] hidden sm:inline">
-                    · {analysis.readinessLabel}
+                    · {effectiveReadinessLabel}
                   </span>
-                </div>
+                </button>
+
+                {showReadinessBreakdown && analysis.readinessBreakdown && (
+                  <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[#3C3E42] bg-[#1E1F20] p-4 shadow-2xl z-50 animate-br-fade-in">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#E3E3E3]">
+                        Readiness Breakdown
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowReadinessBreakdown(false)}
+                        className="text-xs text-[#9AA0A6] hover:text-[#E3E3E3]"
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 mb-3">
+                      {analysis.readinessBreakdown.dimensions.map((d) => (
+                        <div
+                          key={d.dimension}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="text-[#9AA0A6] truncate">
+                            {DIMENSION_LABELS[d.dimension]}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0 font-mono">
+                            {d.status === 'NOT_APPLICABLE' ? (
+                              <span className="text-[#6E7277]">N/A</span>
+                            ) : (
+                              <>
+                                <span className="text-[#6E7277]">w:{d.weight}</span>
+                                <span
+                                  className={
+                                    d.score >= 75
+                                      ? 'text-[#10A37F]'
+                                      : d.score > 0
+                                        ? 'text-[#F6AD55]'
+                                        : 'text-[#F87171]'
+                                  }
+                                >
+                                  {d.score}%
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {(unresolvedHighBlockers > 0 || analysis.readinessBreakdown.vagueTermPenalty > 0) && (
+                      <div className="pt-2 border-t border-[#2E3033] space-y-1 text-[11px] text-[#9AA0A6] mb-2">
+                        {unresolvedHighBlockers > 0 && (
+                          <div className="flex justify-between">
+                            <span>High roadblockers ({unresolvedHighBlockers})</span>
+                            <span className="font-mono text-[#F87171]">
+                              -{Math.min(15, unresolvedHighBlockers * 5)}%
+                            </span>
+                          </div>
+                        )}
+                        {analysis.readinessBreakdown.vagueTermPenalty > 0 && (
+                          <div className="flex justify-between">
+                            <span>Vague terms penalty</span>
+                            <span className="font-mono text-[#F6AD55]">
+                              -{analysis.readinessBreakdown.vagueTermPenalty}%
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {effectiveMissingGates.length > 0 && (
+                      <div className="pt-2 border-t border-[#2E3033] text-[11px]">
+                        <div className="text-[#F6AD55] font-medium mb-1">
+                          PM Gates Blocking &ldquo;Ready to Quote&rdquo;:
+                        </div>
+                        <ul className="list-disc list-inside text-[#9AA0A6] space-y-0.5">
+                          {effectiveMissingGates.map((g) => (
+                            <li key={g}>{g}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
