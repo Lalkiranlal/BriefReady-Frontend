@@ -180,7 +180,8 @@ export default function HomePage() {
     requestText: string,
     incomingMessages: SessionMessage[],
     existingSessionId: string | null,
-    isAppend = false
+    isAppend = false,
+    forceRefresh = false
   ) => {
     setIsAnalyzing(true);
     setError(null);
@@ -197,6 +198,7 @@ export default function HomePage() {
           customDomainHint: customDomainHint.trim() || undefined,
           providerPreference,
           sampleId: isAppend ? undefined : sampleId,
+          forceRefresh,
         }),
       });
       const data = await res.json();
@@ -208,19 +210,28 @@ export default function HomePage() {
       setAnalysis(result);
       setEnabledLensIds(result.activeLenses.map((l) => l.id));
 
-      const finalMessages: SessionMessage[] = isAppend
-        ? [
-            ...incomingMessages,
-            {
-              id: `msg-${Date.now()}-assistant`,
-              role: 'assistant',
-              kind: 'update',
-              readinessScore: result.readinessScore,
-              content: `Updated Readiness to ${result.readinessScore}% (${result.readinessLabel}) · ${result.roadblockers.length} blocker${result.roadblockers.length === 1 ? '' : 's'} remaining.`,
-              timestamp: Date.now(),
-            },
-          ]
-        : incomingMessages;
+      const extraMessages: SessionMessage[] = [];
+      if (isAppend) {
+        extraMessages.push({
+          id: `msg-${Date.now()}-assistant`,
+          role: 'assistant',
+          kind: 'update',
+          readinessScore: result.readinessScore,
+          content: `✨ Updated Readiness to ${result.readinessScore}% (${result.readinessLabel}) · ${result.roadblockers.length} blocker${result.roadblockers.length === 1 ? '' : 's'} remaining.`,
+          timestamp: Date.now(),
+        });
+      }
+      if (result.isValidBrief === false) {
+        extraMessages.push({
+          id: `msg-${Date.now()}-doubt`,
+          role: 'assistant',
+          kind: 'update',
+          content: `🤔 Hmm, I'm not sure this is a freelance client brief! It looks like ${result.nonBriefReason || "it doesn't mention any project deliverables, scope, or client work"}. Did you upload the right document, or would you like me to focus on a specific part of it? 📄`,
+          timestamp: Date.now() + 1,
+        });
+      }
+
+      const finalMessages: SessionMessage[] = [...incomingMessages, ...extraMessages];
 
       setSessionMessages(finalMessages);
 
@@ -294,6 +305,8 @@ export default function HomePage() {
       const compactAnalysis = analysis
         ? {
             detectedDomain: analysis.detectedDomain,
+            isValidBrief: analysis.isValidBrief,
+            nonBriefReason: analysis.nonBriefReason,
             readinessScore: analysis.readinessScore,
             readinessLabel: analysis.readinessLabel,
             roadblockers: analysis.roadblockers,
@@ -313,7 +326,12 @@ export default function HomePage() {
         }),
       });
       const rawText = await chatRes.text();
-      let chatData: { reply?: string; shouldReanalyze?: boolean; error?: string } = {};
+      let chatData: {
+        reply?: string;
+        shouldReanalyze?: boolean;
+        reanalyzeMode?: 'none' | 'append' | 'full_chat';
+        error?: string;
+      } = {};
       try {
         chatData = JSON.parse(rawText) as typeof chatData;
       } catch {
@@ -330,7 +348,7 @@ export default function HomePage() {
       const botReplyText =
         chatRes.ok && chatData.reply
           ? chatData.reply
-          : chatData.error || 'I noted that update.';
+          : chatData.error || '✨ I noted that update!';
 
       const botMsg: SessionMessage = {
         id: `msg-${Date.now()}-bot`,
@@ -344,12 +362,25 @@ export default function HomePage() {
       setIsChatting(false);
 
       if (chatData.shouldReanalyze) {
-        const updatedRequest = rawRequest.trim()
-          ? `${rawRequest.trim()}\n\n--- Follow-up Update ---\n${appendText}`
-          : appendText;
+        let updatedRequest = rawRequest.trim();
+        if (chatData.reanalyzeMode === 'full_chat') {
+          const extraNotes = nextMessages
+            .filter((m) => m.role === 'user' && m.kind !== 'initial')
+            .map((m) => m.content.trim())
+            .filter((txt) => txt && !updatedRequest.includes(txt));
+          if (extraNotes.length > 0) {
+            updatedRequest = updatedRequest
+              ? `${updatedRequest}\n\n--- Chat Context Updates ---\n${extraNotes.join('\n')}`
+              : extraNotes.join('\n');
+          }
+        } else {
+          updatedRequest = updatedRequest
+            ? `${updatedRequest}\n\n--- Follow-up Update ---\n${appendText}`
+            : appendText;
+        }
         setRawRequest(updatedRequest);
         setSampleId(undefined);
-        await runAnalysis(updatedRequest, withBotReply, activeHistoryId, true);
+        await runAnalysis(updatedRequest, withBotReply, activeHistoryId, true, true);
       } else if (analysis && activeHistoryId) {
         const stored: StoredAuditSession = {
           id: activeHistoryId,
