@@ -28,6 +28,7 @@ export interface AuditHistoryItem {
 export type ProviderPreference =
   | 'auto'
   | 'gemini'
+  | `gemini:${string}`
   | 'groq'
   | 'sambanova'
   | 'nvidia'
@@ -35,6 +36,28 @@ export type ProviderPreference =
   | 'huggingface'
   | 'mistral'
   | 'deepseek';
+
+const GEMINI_MODEL_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+  { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
+  { id: 'gemini-3.1-flash-lite-preview', label: 'Gemini 3.1 Flash-Lite Preview' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni 1.2 Flash' },
+  { id: 'gemini-omni-1.1-flash', label: 'Gemini Omni 1.1 Flash' },
+  { id: 'gemini-omni-flash-preview', label: 'Gemini Omni Flash Preview' },
+  { id: 'gemini-flash-latest', label: 'Gemini Flash Latest' },
+  { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite Latest' },
+];
 
 interface AppDrawerProps {
   history: AuditHistoryItem[];
@@ -317,7 +340,14 @@ export function AppDrawer({
                     <option value="huggingface">Hugging Face (Llama 3.3)</option>
                     <option value="mistral">Mistral (mistral-small)</option>
                     <option value="deepseek">DeepSeek (deepseek-chat)</option>
-                    <option value="gemini">Gemini (gemini-3.8-flash)</option>
+                    <option value="gemini">Gemini (Auto · All Models)</option>
+                    <optgroup label="Gemini Models">
+                      {GEMINI_MODEL_OPTIONS.map((m) => (
+                        <option key={m.id} value={`gemini:${m.id}`}>
+                          {m.label} ({m.id})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                   <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-[#9AA0A6]">
                     ▾
