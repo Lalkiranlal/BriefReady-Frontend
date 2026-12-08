@@ -221,12 +221,15 @@ export default function HomePage() {
           timestamp: Date.now(),
         });
       }
-      if (result.isValidBrief === false) {
+      const alreadyAskedDoubt = incomingMessages.some(
+        (m) => m.id.endsWith('-doubt') || m.content.includes("not sure this is a project brief")
+      );
+      if (result.isValidBrief === false && !isAppend && !alreadyAskedDoubt) {
         extraMessages.push({
           id: `msg-${Date.now()}-doubt`,
           role: 'assistant',
           kind: 'update',
-          content: `🤔 Hmm, I'm not sure this is a freelance client brief! It looks like ${result.nonBriefReason || "it doesn't mention any project deliverables, scope, or client work"}. Did you upload the right document, or would you like me to focus on a specific part of it? 📄`,
+          content: `🤔 Hmm, I'm not sure this is a project brief! It looks like ${result.nonBriefReason || "it doesn't mention any deliverables, scope, or project details"}. Did you upload the right document, or would you like me to focus on a specific part of it? 📄`,
           timestamp: Date.now() + 1,
         });
       }
