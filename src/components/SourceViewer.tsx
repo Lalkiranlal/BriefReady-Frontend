@@ -18,6 +18,7 @@ import {
   Redo2,
   RemoveFormatting,
   Search,
+  Sparkles,
   Strikethrough,
   Underline,
   Undo2,
@@ -135,19 +136,45 @@ export function SourceViewer({
   const markRef = useRef<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const prevHasAnalysisRef = useRef<boolean>(hasAnalysis);
+  const prevUploadingRef = useRef<boolean>(isUploading);
+  const prevAnalyzingRef = useRef<boolean>(isAnalyzing);
 
   const followUpMessages = useMemo(
     () => sessionMessages.filter((m) => m.kind !== 'initial'),
     [sessionMessages]
   );
 
+  const scrollToChatEnd = () => {
+    requestAnimationFrame(() => {
+      if (bodyRef.current) {
+        bodyRef.current.scrollTo({
+          top: bodyRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
+      }
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+  };
+
   useEffect(() => {
-    if (followUpMessages.length > 0) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (followUpMessages.length > 0 || isChatting) {
+      scrollToChatEnd();
     }
-  }, [followUpMessages.length]);
+  }, [followUpMessages.length, isChatting]);
+
+  useEffect(() => {
+    const wasUploading = prevUploadingRef.current;
+    prevUploadingRef.current = isUploading;
+    const wasAnalyzing = prevAnalyzingRef.current;
+    prevAnalyzingRef.current = isAnalyzing;
+
+    if ((wasUploading && !isUploading) || (wasAnalyzing && !isAnalyzing)) {
+      scrollToChatEnd();
+    }
+  }, [isUploading, isAnalyzing]);
 
   const handleSendFollowUp = () => {
     const trimmed = followUpText.trim();
@@ -844,7 +871,7 @@ export function SourceViewer({
         </div>
       )}
 
-      {/* WordPress / Google Docs-style Rich Editor Toolbar (only shown when Edit is pressed after analysis) */}
+      {/* Rich Editor Toolbar (only shown when Edit is pressed after analysis) */}
       {hasAnalysis && viewMode === 'edit' && (
         <div className="border-b border-[#2E3033] bg-[#161719]">
           {/* Top row: Inline Suggestions / Free Edit + Export */}
@@ -911,7 +938,7 @@ export function SourceViewer({
             </div>
           )}
 
-          {/* Docs / WordPress Formatting Bar */}
+          {/* Formatting Bar */}
           {(!hasAnalysis || editSubMode === 'raw' || pendingSuggestions.length === 0) && (
             <div className="px-2.5 py-1.5 flex flex-wrap items-center gap-0.5 text-[#9AA0A6]">
               <button
@@ -1109,6 +1136,7 @@ export function SourceViewer({
 
       {/* Body */}
       <div
+        ref={bodyRef}
         onScroll={() => {
           setActiveTooltip(null);
           setUserSelection(null);
@@ -1151,36 +1179,65 @@ export function SourceViewer({
           </div>
         )}
 
-        {/* ChatGPT-style Session Chat & Bot Thread (available all the time) */}
+        {/* Session Chat & Bot Thread */}
         {(followUpMessages.length > 0 || isChatting) && (
-          <div className="mt-5 pt-4 border-t border-[#2E3033]/70 space-y-4">
-            {followUpMessages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                {msg.role === 'user' ? (
-                  <div className="max-w-[85%] rounded-2xl bg-[#2B2C2F] px-3.5 py-2 text-xs leading-relaxed text-[#E3E3E3]">
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  </div>
-                ) : (
-                  <div className="max-w-[95%] px-1 py-0.5 text-xs leading-relaxed text-[#E3E3E3]/90">
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  </div>
-                )}
+          <div className="mt-5 pt-4 border-t border-[#2E3033] space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9AA0A6]">
+                <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
+                <span>BriefReady Chat</span>
               </div>
-            ))}
-            {isChatting && (
-              <div className="flex justify-start px-1 py-1">
-                <GeminiThinkingDots size="sm" />
-              </div>
-            )}
-            <div ref={chatEndRef} />
+              <span className="text-[10px] font-mono text-[#6E7277]">
+                {followUpMessages.length} msg{followUpMessages.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {followUpMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start items-start'}`}
+                >
+                  {msg.role === 'assistant' && (
+                    <div
+                      className="w-6 h-6 rounded-full bg-[#161719] border border-[#3C3E42] flex items-center justify-center shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
+                    </div>
+                  )}
+
+                  {msg.role === 'user' ? (
+                    <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#2B2C2F] border border-[#3C3E42]/60 px-3.5 py-2 text-xs leading-relaxed text-[#E3E3E3]">
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                    </div>
+                  ) : (
+                    <div className="max-w-[88%] rounded-2xl rounded-tl-sm bg-[#161719] border border-[#2E3033] px-3.5 py-2.5 text-xs leading-relaxed text-[#E3E3E3]/95">
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {isChatting && (
+                <div className="flex items-start gap-2.5 justify-start">
+                  <div
+                    className="w-6 h-6 rounded-full bg-[#161719] border border-[#3C3E42] flex items-center justify-center shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
+                  </div>
+                  <div className="rounded-2xl rounded-tl-sm bg-[#161719] border border-[#2E3033] px-3.5 py-2.5">
+                    <GeminiThinkingDots size="sm" />
+                  </div>
+                </div>
+              )}
+              <div ref={chatEndRef} />
+            </div>
           </div>
         )}
       </div>
 
-      {/* ChatGPT-style Minimal Composer */}
+      {/* Minimal Chat Composer */}
       <div data-tour="chat-composer" className="px-3 pb-3 pt-1">
         <div className="rounded-3xl bg-[#262729] border border-[#36383B] px-3.5 py-2.5 focus-within:border-[#52555A] transition-colors">
           {uploadedFilename && (
