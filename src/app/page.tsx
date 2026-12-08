@@ -4,7 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { getFirebaseAuth, initFirebaseAnalytics } from '@/lib/firebase';
-import { loadUserSessions, saveUserSession, type StoredAuditSession } from '@/lib/sessions';
+import {
+  clearActiveDraftCache,
+  deleteUserSession,
+  loadActiveDraftCache,
+  loadSessionMessages,
+  loadUserSessions,
+  renameUserSession,
+  saveActiveDraftCache,
+  saveUserProfile,
+  saveUserSession,
+  type StoredAuditSession,
+} from '@/lib/sessions';
 import {
   DIMENSION_LABELS,
   type AnalysisResponse,
@@ -12,6 +23,7 @@ import {
   type DynamicRoleLens,
   type EditableBrief,
   type SessionMessage,
+  type UploadedFileMeta,
 } from '@/types/brief';
 import { getApiUrl } from '@/lib/api';
 import { BriefReadyLoader, BriefReadyLogo } from '@/components/BriefReadyLogo';
@@ -48,6 +60,7 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<AuditHistoryItem[]>([]);
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFileMeta[]>([]);
   const [sessionMessages, setSessionMessages] = useState<SessionMessage[]>([]);
   const [blockerNotes, setBlockerNotes] = useState<Record<string, string>>({});
 
@@ -107,20 +120,86 @@ export default function HomePage() {
     const unsub = onAuthStateChanged(getFirebaseAuth(), (user) => {
       setCurrentUser(user);
 
-      void loadUserSessions(user?.uid ?? null).then((sessions) => {
-        setHistory(
-          sessions.map((s) => ({
-            id: s.id,
-            title: s.title,
-            domain: s.domain,
-            readinessScore: s.readinessScore,
-            analysis: s.analysis,
-            messages: s.messages,
-            blockerNotes: s.blockerNotes,
-            domainMode: s.domainMode,
-            customDomainHint: s.customDomainHint,
-          }))
-        );
+      // Reset workspace state before hydrating the signed-in user's own cache & Firestore data
+      setRawRequest('');
+      setSampleId(undefined);
+      setAnalysis(null);
+      setEnabledLensIds([]);
+      setActiveHistoryId(null);
+      setUploadedFiles([]);
+      setSessionMessages([]);
+      setBlockerNotes({});
+      setHistory([]);
+      setError(null);
+
+      if (!user) {
+        if (!authReady) {
+          authReady = true;
+          setHasOnboarded(false);
+          finishBootIfReady();
+        }
+        return;
+      }
+
+      // 1. Hydrate this specific user's local draft cache
+      const cachedDraft = loadActiveDraftCache(user.uid);
+      if (cachedDraft) {
+        setRawRequest(cachedDraft.rawRequest ?? '');
+        setUploadedFiles(cachedDraft.uploadedFiles ?? []);
+        setSessionMessages(cachedDraft.messages ?? []);
+        setBlockerNotes(cachedDraft.blockerNotes ?? {});
+        setActiveHistoryId(cachedDraft.sessionId ?? null);
+        if (cachedDraft.domainMode) setDomainMode(cachedDraft.domainMode);
+        if (cachedDraft.customDomainHint !== undefined) {
+          setCustomDomainHint(cachedDraft.customDomainHint);
+        }
+        if (cachedDraft.analysis) {
+          setAnalysis(cachedDraft.analysis);
+          setEnabledLensIds(cachedDraft.analysis.activeLenses.map((l) => l.id));
+        }
+      }
+
+      const savedDom =
+        (window.localStorage.getItem('briefready_domain') as DomainPreset | null) ?? 'AUTO';
+      void saveUserProfile({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        domainMode: savedDom,
+        updatedAt: Date.now(),
+      }).then((res) => {
+        if (!res.ok && res.error) {
+          setError(`Firestore sync issue: ${res.error}`);
+        }
+      });
+
+      // 2. Load this user's saved sessions from Firestore
+      void loadUserSessions(user.uid).then((sessions) => {
+        const mapped: AuditHistoryItem[] = sessions.map((s) => ({
+          id: s.id,
+          title: s.title,
+          domain: s.domain,
+          readinessScore: s.readinessScore,
+          rawRequest: s.rawRequest,
+          uploadedFiles: s.uploadedFiles,
+          analysis: s.analysis,
+          messages: s.messages,
+          blockerNotes: s.blockerNotes,
+          domainMode: s.domainMode,
+          customDomainHint: s.customDomainHint,
+        }));
+        setHistory(mapped);
+
+        if (!cachedDraft && mapped.length > 0) {
+          const latest = mapped[0];
+          setRawRequest(latest.analysis?.rawRequest ?? latest.rawRequest ?? '');
+          setUploadedFiles(latest.uploadedFiles ?? []);
+          setAnalysis(latest.analysis);
+          setEnabledLensIds(latest.analysis?.activeLenses.map((l) => l.id) ?? []);
+          setActiveHistoryId(latest.id);
+          setSessionMessages(latest.messages ?? []);
+          setBlockerNotes(latest.blockerNotes ?? {});
+        }
       });
 
       if (!authReady) {
@@ -148,9 +227,39 @@ export default function HomePage() {
     };
   }, []);
 
+  // Keep active uploaded doc, chat thread, and analysis cached locally per user across refreshes
+  useEffect(() => {
+    if (isBooting || !currentUser?.uid) return;
+    if (!rawRequest && uploadedFiles.length === 0 && sessionMessages.length === 0 && !analysis) return;
+    saveActiveDraftCache(currentUser.uid, {
+      sessionId: activeHistoryId,
+      rawRequest,
+      uploadedFiles,
+      messages: sessionMessages,
+      blockerNotes,
+      analysis,
+      domainMode,
+      customDomainHint,
+      updatedAt: Date.now(),
+    });
+  }, [
+    isBooting,
+    currentUser?.uid,
+    activeHistoryId,
+    rawRequest,
+    uploadedFiles,
+    sessionMessages,
+    blockerNotes,
+    analysis,
+    domainMode,
+    customDomainHint,
+  ]);
+
   const handleNewAudit = () => {
+    clearActiveDraftCache(currentUser?.uid ?? null);
     setRawRequest('');
     setSampleId(undefined);
+    setUploadedFiles([]);
     setAnalysis(null);
     setEnabledLensIds([]);
     setActiveHistoryId(null);
@@ -163,9 +272,10 @@ export default function HomePage() {
   };
 
   const handleSelectHistory = (item: AuditHistoryItem) => {
-    setRawRequest(item.analysis.rawRequest);
+    setRawRequest(item.analysis?.rawRequest ?? item.rawRequest ?? '');
+    setUploadedFiles(item.uploadedFiles ?? []);
     setAnalysis(item.analysis);
-    setEnabledLensIds(item.analysis.activeLenses.map((l) => l.id));
+    setEnabledLensIds(item.analysis?.activeLenses.map((l) => l.id) ?? []);
     setActiveHistoryId(item.id);
     setSessionMessages(item.messages ?? []);
     setBlockerNotes(item.blockerNotes ?? {});
@@ -174,6 +284,108 @@ export default function HomePage() {
     setError(null);
     setHighlightedQuote(null);
     setFocusedQuestionId(null);
+
+    if (currentUser?.uid) {
+      void loadSessionMessages(currentUser.uid, item.id).then((subMsgs) => {
+        if (subMsgs.length > (item.messages?.length ?? 0)) {
+          setSessionMessages(subMsgs);
+        }
+      });
+    }
+  };
+
+  const handleRenameHistory = (id: string, newTitle: string) => {
+    setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, title: newTitle } : h)));
+    void renameUserSession(currentUser?.uid ?? null, id, newTitle);
+  };
+
+  const handleDeleteHistory = (id: string) => {
+    setHistory((prev) => prev.filter((h) => h.id !== id));
+    void deleteUserSession(currentUser?.uid ?? null, id);
+    if (activeHistoryId === id) {
+      handleNewAudit();
+    }
+  };
+
+  const handleFileUploaded = (fileMeta: UploadedFileMeta, extractedText: string) => {
+    const nextFiles = [...uploadedFiles.filter((f) => f.filename !== fileMeta.filename), fileMeta];
+    const nextRequest = rawRequest.trim() && analysis
+      ? `${rawRequest.trim()}\n\n--- Attached File: ${fileMeta.filename} ---\n${extractedText}`
+      : extractedText;
+
+    setRawRequest(nextRequest);
+    setSampleId(undefined);
+    setUploadedFiles(nextFiles);
+
+    const fileMsg: SessionMessage = {
+      id: `msg-${Date.now()}-file`,
+      role: 'user',
+      kind: 'file',
+      content: `📎 Uploaded ${fileMeta.filename} (${fileMeta.charCount.toLocaleString()} chars)`,
+      timestamp: Date.now(),
+    };
+    const botPromptMsg: SessionMessage | null = !analysis
+      ? {
+          id: `msg-${Date.now() + 1}-bot-ready`,
+          role: 'assistant',
+          kind: 'update',
+          content: `📎 Got **${fileMeta.filename}**! Say **"yes"** or click **Run Review** whenever you'd like me to analyze it. ✨`,
+          timestamp: Date.now() + 1,
+        }
+      : null;
+    const nextMessages = botPromptMsg
+      ? [...sessionMessages, fileMsg, botPromptMsg]
+      : [...sessionMessages, fileMsg];
+    setSessionMessages(nextMessages);
+
+    const sessionId = activeHistoryId || `session-${Date.now()}`;
+    setActiveHistoryId(sessionId);
+    const title =
+      analysis?.brief.projectTitle ||
+      fileMeta.filename.replace(/\.[^.]+$/, '') ||
+      'Uploaded Document';
+
+    const stored: StoredAuditSession = {
+      id: sessionId,
+      title,
+      domain: analysis?.detectedDomain ?? 'Uploaded Brief',
+      domainMode,
+      customDomainHint: customDomainHint.trim() || undefined,
+      readinessScore: analysis?.readinessScore ?? 0,
+      rawRequest: nextRequest,
+      uploadedFiles: nextFiles,
+      messages: nextMessages,
+      blockerNotes,
+      analysis: analysis ?? null,
+      updatedAt: Date.now(),
+    };
+
+    setHistory((prev) => {
+      const rest = prev.filter((h) => h.id !== sessionId);
+      return [
+        {
+          id: sessionId,
+          title: stored.title,
+          domain: stored.domain,
+          readinessScore: stored.readinessScore,
+          rawRequest: nextRequest,
+          uploadedFiles: nextFiles,
+          analysis: stored.analysis,
+          messages: nextMessages,
+          blockerNotes,
+          domainMode,
+          customDomainHint: stored.customDomainHint,
+        },
+        ...rest,
+      ];
+    });
+    void saveUserSession(currentUser?.uid ?? null, stored).then((res) => {
+      if (!res.ok && res.error) setError(`Firestore save issue: ${res.error}`);
+    });
+  };
+
+  const handleRemoveUploadedFile = (fileId: string) => {
+    setUploadedFiles((prev) => prev.filter((f) => f.id !== fileId));
   };
 
   const runAnalysis = async (
@@ -244,8 +456,11 @@ export default function HomePage() {
         title: result.brief.projectTitle || 'Untitled Audit',
         domain: result.detectedDomain,
         readinessScore: result.readinessScore,
+        rawRequest: requestText,
+        uploadedFiles,
         analysis: result,
         messages: finalMessages,
+        blockerNotes,
         domainMode,
         customDomainHint: customDomainHint.trim() || undefined,
       };
@@ -260,11 +475,17 @@ export default function HomePage() {
         customDomainHint: customDomainHint.trim() || undefined,
         readinessScore: result.readinessScore,
         rawRequest: requestText,
+        uploadedFiles,
         messages: finalMessages,
+        blockerNotes,
         analysis: result,
         updatedAt: Date.now(),
       };
-      void saveUserSession(currentUser?.uid ?? null, stored);
+      void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+        if (!saveRes.ok && saveRes.error) {
+          setError(`Firestore save issue: ${saveRes.error}`);
+        }
+      });
 
       if (window.localStorage.getItem('briefready_analysis_tour_done') !== 'true') {
         setShowTour(false);
@@ -317,12 +538,29 @@ export default function HomePage() {
           }
         : null;
 
+      const pastSessionsContext = history
+        .filter((h) => h.id !== activeHistoryId)
+        .slice(0, 4)
+        .map((h) => ({
+          title: h.title,
+          domain: h.domain,
+          readinessScore: h.readinessScore,
+          constraints: h.analysis?.brief.constraintsOrFormats,
+        }));
+
       const chatRes = await fetch(getApiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: appendText,
           rawRequest,
+          uploadedFiles: uploadedFiles.map((f) => ({
+            filename: f.filename,
+            ext: f.ext,
+            charCount: f.charCount,
+          })),
+          blockerNotes,
+          pastSessionsContext,
           analysis: compactAnalysis,
           history: nextMessages.map((m) => ({ role: m.role, content: m.content })),
           providerPreference,
@@ -384,23 +622,56 @@ export default function HomePage() {
         setRawRequest(updatedRequest);
         setSampleId(undefined);
         await runAnalysis(updatedRequest, withBotReply, activeHistoryId, true, true);
-      } else if (analysis && activeHistoryId) {
+      } else {
+        const sessionId = activeHistoryId || `session-${Date.now()}`;
+        const title =
+          analysis?.brief.projectTitle ||
+          (rawRequest.trim().split('\n')[0]?.slice(0, 48) || 'Chat Session');
         const stored: StoredAuditSession = {
-          id: activeHistoryId,
-          title: analysis.brief.projectTitle || 'Untitled Audit',
-          domain: analysis.detectedDomain,
+          id: sessionId,
+          title,
+          domain: analysis?.detectedDomain ?? 'General Session',
           domainMode,
           customDomainHint: customDomainHint.trim() || undefined,
-          readinessScore: analysis.readinessScore,
+          readinessScore: analysis?.readinessScore ?? 0,
           rawRequest,
+          uploadedFiles,
           messages: withBotReply,
-          analysis,
+          blockerNotes,
+          analysis: analysis ?? null,
           updatedAt: Date.now(),
         };
-        setHistory((prev) =>
-          prev.map((h) => (h.id === activeHistoryId ? { ...h, messages: withBotReply } : h))
-        );
-        void saveUserSession(currentUser?.uid ?? null, stored);
+        setActiveHistoryId(sessionId);
+        setHistory((prev) => {
+          const exists = prev.some((h) => h.id === sessionId);
+          if (exists) {
+            return prev.map((h) =>
+              h.id === sessionId
+                ? { ...h, messages: withBotReply, rawRequest, analysis: analysis ?? null }
+                : h
+            );
+          }
+          return [
+            {
+              id: sessionId,
+              title: stored.title,
+              domain: stored.domain,
+              readinessScore: stored.readinessScore,
+              rawRequest,
+              analysis: stored.analysis,
+              messages: withBotReply,
+              blockerNotes,
+              domainMode,
+              customDomainHint: stored.customDomainHint,
+            },
+            ...prev,
+          ];
+        });
+        void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+        if (!saveRes.ok && saveRes.error) {
+          setError(`Firestore save issue: ${saveRes.error}`);
+        }
+      });
       }
     } catch {
       setError('Network error while contacting /api/chat.');
@@ -444,7 +715,11 @@ export default function HomePage() {
       setHistory((prev) =>
         prev.map((h) => (h.id === activeHistoryId ? { ...h, blockerNotes: nextNotes } : h))
       );
-      void saveUserSession(currentUser?.uid ?? null, stored);
+      void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+        if (!saveRes.ok && saveRes.error) {
+          setError(`Firestore save issue: ${saveRes.error}`);
+        }
+      });
     }
   };
 
@@ -531,6 +806,8 @@ export default function HomePage() {
         history={history}
         activeHistoryId={activeHistoryId}
         onSelectHistory={handleSelectHistory}
+        onRenameHistory={handleRenameHistory}
+        onDeleteHistory={handleDeleteHistory}
         onNewAudit={handleNewAudit}
         domainMode={domainMode}
         onChangeDomainMode={(nextDomain) => {
@@ -551,6 +828,12 @@ export default function HomePage() {
         }}
         onSignOut={() => {
           void signOut(getFirebaseAuth());
+          setRawRequest('');
+          setAnalysis(null);
+          setSessionMessages([]);
+          setBlockerNotes({});
+          setHistory([]);
+          setActiveHistoryId(null);
           window.localStorage.removeItem('briefready_onboarded');
           window.sessionStorage.setItem('briefready_onboarding_step', '2');
           setOnboardingInitialStep(2);
@@ -744,6 +1027,9 @@ export default function HomePage() {
               hasAnalysis={Boolean(analysis)}
               isChatting={isChatting}
               sessionMessages={sessionMessages}
+              uploadedFiles={uploadedFiles}
+              onFileUploaded={handleFileUploaded}
+              onRemoveUploadedFile={handleRemoveUploadedFile}
               onAppendContext={handleAppendContext}
             />
           </div>

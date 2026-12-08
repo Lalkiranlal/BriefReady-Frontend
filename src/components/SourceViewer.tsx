@@ -32,6 +32,7 @@ import {
   type DynamicRoleLens,
   type PerspectiveAuditItem,
   type SessionMessage,
+  type UploadedFileMeta,
   type VagueTermHighlight,
 } from '@/types/brief';
 
@@ -48,6 +49,9 @@ interface SourceViewerProps {
   hasAnalysis: boolean;
   isChatting?: boolean;
   sessionMessages?: SessionMessage[];
+  uploadedFiles?: UploadedFileMeta[];
+  onFileUploaded?: (file: UploadedFileMeta, extractedText: string) => void;
+  onRemoveUploadedFile?: (fileId: string) => void;
   onAppendContext?: (text: string) => void;
 }
 
@@ -99,6 +103,9 @@ export function SourceViewer({
   hasAnalysis,
   isChatting = false,
   sessionMessages = [],
+  uploadedFiles = [],
+  onFileUploaded,
+  onRemoveUploadedFile,
   onAppendContext,
 }: SourceViewerProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'evidence'>('edit');
@@ -241,8 +248,23 @@ export function SourceViewer({
         return;
       }
 
-      onChangeRequest(data.text, undefined);
-      setUploadedFilename(data.filename || file.name);
+      const filename = data.filename || file.name;
+      const ext = filename.split('.').pop()?.toLowerCase() ?? 'txt';
+      const fileMeta: UploadedFileMeta = {
+        id: `file-${Date.now()}`,
+        filename,
+        ext,
+        charCount: data.text.length,
+        uploadedAt: Date.now(),
+        snippet: data.text.slice(0, 220),
+      };
+
+      if (onFileUploaded) {
+        onFileUploaded(fileMeta, data.text);
+      } else {
+        onChangeRequest(data.text, undefined);
+      }
+      setUploadedFilename(filename);
       setViewMode('edit');
       setEditSubMode('raw');
     } catch {
@@ -1241,20 +1263,43 @@ export function SourceViewer({
       {/* Minimal Chat Composer */}
       <div data-tour="chat-composer" className="px-3 pb-3 pt-1">
         <div className="rounded-3xl bg-[#262729] border border-[#36383B] px-3.5 py-2.5 focus-within:border-[#52555A] transition-colors">
-          {uploadedFilename && (
+          {(uploadedFiles.length > 0 || uploadedFilename) && (
             <div className="mb-2 flex flex-wrap gap-1.5">
-              <span className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full bg-[#1B1C1E] border border-[#36383B] text-[11px] text-[#E3E3E3]">
-                <FileText className="w-3 h-3 text-[#8AB4F8] shrink-0" />
-                <span className="truncate font-mono max-w-[220px]">{uploadedFilename}</span>
-                <button
-                  type="button"
-                  onClick={() => setUploadedFilename(null)}
-                  className="text-[#6E7277] hover:text-[#E3E3E3] ml-0.5 leading-none"
-                  aria-label="Dismiss filename"
-                >
-                  ×
-                </button>
-              </span>
+              {uploadedFiles.length > 0 ? (
+                uploadedFiles.map((f) => (
+                  <span
+                    key={f.id}
+                    title={`${f.filename} (${f.charCount} chars)`}
+                    className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full bg-[#1B1C1E] border border-[#36383B] text-[11px] text-[#E3E3E3]"
+                  >
+                    <FileText className="w-3 h-3 text-[#8AB4F8] shrink-0" />
+                    <span className="truncate font-mono max-w-[200px]">{f.filename}</span>
+                    {onRemoveUploadedFile && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveUploadedFile(f.id)}
+                        className="text-[#6E7277] hover:text-[#E3E3E3] ml-0.5 leading-none"
+                        aria-label={`Remove ${f.filename}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))
+              ) : (
+                <span className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full bg-[#1B1C1E] border border-[#36383B] text-[11px] text-[#E3E3E3]">
+                  <FileText className="w-3 h-3 text-[#8AB4F8] shrink-0" />
+                  <span className="truncate font-mono max-w-[220px]">{uploadedFilename}</span>
+                  <button
+                    type="button"
+                    onClick={() => setUploadedFilename(null)}
+                    className="text-[#6E7277] hover:text-[#E3E3E3] ml-0.5 leading-none"
+                    aria-label="Dismiss filename"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
             </div>
           )}
           <textarea

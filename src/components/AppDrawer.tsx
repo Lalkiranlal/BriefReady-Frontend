@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
 import {
   DOMAIN_OPTIONS,
   type AnalysisResponse,
   type DomainPreset,
   type SessionMessage,
+  type UploadedFileMeta,
 } from '@/types/brief';
 import { FigmaIcon } from './FigmaIcon';
 
@@ -14,7 +16,9 @@ export interface AuditHistoryItem {
   title: string;
   domain: string;
   readinessScore: number;
-  analysis: AnalysisResponse;
+  rawRequest?: string;
+  uploadedFiles?: UploadedFileMeta[];
+  analysis: AnalysisResponse | null;
   messages?: SessionMessage[];
   blockerNotes?: Record<string, string>;
   domainMode?: DomainPreset;
@@ -36,6 +40,8 @@ interface AppDrawerProps {
   history: AuditHistoryItem[];
   activeHistoryId: string | null;
   onSelectHistory: (item: AuditHistoryItem) => void;
+  onRenameHistory?: (id: string, newTitle: string) => void;
+  onDeleteHistory?: (id: string) => void;
   onNewAudit: () => void;
   domainMode: DomainPreset;
   onChangeDomainMode: (mode: DomainPreset) => void;
@@ -53,6 +59,8 @@ export function AppDrawer({
   history,
   activeHistoryId,
   onSelectHistory,
+  onRenameHistory,
+  onDeleteHistory,
   onNewAudit,
   domainMode,
   onChangeDomainMode,
@@ -142,22 +150,59 @@ export function AppDrawer({
                 history.map((item) => {
                   const active = item.id === activeHistoryId;
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      onClick={() => onSelectHistory(item)}
-                      className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors border ${
+                      className={`group/item relative rounded-lg transition-colors border ${
                         active
                           ? 'bg-[#262729] border-[#3C3E42] text-[#E3E3E3]'
                           : 'border-transparent text-[#9AA0A6] hover:bg-[#1E1F20] hover:text-[#E3E3E3]'
                       }`}
                     >
-                      <div className="text-xs font-medium truncate">{item.title}</div>
-                      <div className="flex items-center justify-between text-[10px] text-[#6E7277] mt-0.5">
-                        <span className="truncate">{item.domain}</span>
-                        <span className="font-mono shrink-0 ml-1">{item.readinessScore}%</span>
-                      </div>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectHistory(item)}
+                        className="w-full text-left px-2.5 py-2 pr-12"
+                      >
+                        <div className="text-xs font-medium truncate">{item.title}</div>
+                        <div className="flex items-center justify-between text-[10px] text-[#6E7277] mt-0.5">
+                          <span className="truncate">{item.domain}</span>
+                          <span className="font-mono shrink-0 ml-1">{item.readinessScore}%</span>
+                        </div>
+                      </button>
+                      {(onRenameHistory || onDeleteHistory) && (
+                        <div className="absolute right-1.5 top-2 flex items-center gap-0.5 opacity-0 group-hover/item:opacity-100 transition-opacity">
+                          {onRenameHistory && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const next = window.prompt('Rename session:', item.title);
+                                if (next && next.trim()) {
+                                  onRenameHistory(item.id, next.trim());
+                                }
+                              }}
+                              title="Rename session"
+                              className="p-1 rounded hover:bg-[#2E3033] text-[#6E7277] hover:text-[#E3E3E3]"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                          {onDeleteHistory && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteHistory(item.id);
+                              }}
+                              title="Delete session"
+                              className="p-1 rounded hover:bg-[#2E3033] text-[#6E7277] hover:text-[#F87171]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })
               )}

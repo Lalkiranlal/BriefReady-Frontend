@@ -98,12 +98,22 @@ export interface VagueTermHighlight {
   lensId: string;
 }
 
+export interface UploadedFileMeta {
+  id: string;
+  filename: string;
+  ext: string;
+  charCount: number;
+  uploadedAt: number;
+  snippet?: string;
+}
+
 export interface SessionMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: number;
-  kind?: 'initial' | 'append' | 'update';
+  kind?: 'initial' | 'append' | 'update' | 'file';
+  model?: string;
   readinessScore?: number;
 }
 

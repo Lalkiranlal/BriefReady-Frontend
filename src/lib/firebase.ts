@@ -1,6 +1,6 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 
 const firebaseConfig = {
@@ -34,7 +34,16 @@ export function getFirebaseAuth(): Auth {
 
 export function getFirebaseDb(): Firestore {
   if (!db) {
-    db = getFirestore(getFirebaseApp());
+    const databaseId = process.env.NEXT_PUBLIC_FIRESTORE_DATABASE_ID?.trim() || 'default';
+    try {
+      db = initializeFirestore(
+        getFirebaseApp(),
+        { experimentalAutoDetectLongPolling: true },
+        databaseId
+      );
+    } catch {
+      db = getFirestore(getFirebaseApp(), databaseId);
+    }
   }
   return db;
 }
