@@ -332,7 +332,7 @@ export function AppDrawer({
                     onChange={(e) => onChangeProviderPreference(e.target.value as ProviderPreference)}
                     className="w-full appearance-none pl-3 pr-8 py-2 rounded-lg text-xs bg-[#131314] border border-[#2E3033] text-[#E3E3E3] truncate focus:outline-none focus:border-[#44474A]"
                   >
-                    <option value="auto">Auto (Fastest · Groq → SambaNova → Gemini)</option>
+                    <option value="auto">Auto (Fastest · Groq → Gemini → NVIDIA)</option>
                     <option value="groq">Groq (gpt-oss-120b)</option>
                     <option value="sambanova">SambaNova (Llama 3.3 70B)</option>
                     <option value="nvidia">NVIDIA NIM (Llama 3.3 70B)</option>
