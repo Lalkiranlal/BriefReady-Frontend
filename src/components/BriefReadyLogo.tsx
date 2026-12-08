@@ -74,6 +74,39 @@ export function BriefReadyLogo({ animated = false, className = 'h-7 w-auto' }: B
   );
 }
 
+export function BriefReadyMark({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-label="BriefReady"
+    >
+      <rect
+        x="3"
+        y="6"
+        width="16"
+        height="13"
+        rx="3"
+        fill="#1E1F20"
+        stroke="#8AB4F8"
+        strokeWidth="1.6"
+      />
+      <circle cx="3.5" cy="6.5" r="1.5" fill="#131314" stroke="#8AB4F8" strokeWidth="1.3" />
+      <circle cx="18.5" cy="18.5" r="1.5" fill="#131314" stroke="#8AB4F8" strokeWidth="1.3" />
+      <circle cx="19" cy="6" r="4" fill="#10A37F" />
+      <path
+        d="M17.3 6.1L18.5 7.3L20.8 5"
+        stroke="#131314"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 const DEFAULT_THINKING_STEPS = [
   'Detecting freelance vertical & domain context...',
   'Spinning up 4 domain specialists + Roadblocker Finder...',

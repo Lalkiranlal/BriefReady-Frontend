@@ -18,13 +18,12 @@ import {
   Redo2,
   RemoveFormatting,
   Search,
-  Sparkles,
   Strikethrough,
   Underline,
   Undo2,
 } from 'lucide-react';
 import { getApiUrl } from '@/lib/api';
-import { BriefReadyLoader, GeminiThinkingDots } from './BriefReadyLogo';
+import { BriefReadyLoader, BriefReadyLogo, BriefReadyMark, GeminiThinkingDots } from './BriefReadyLogo';
 import { FigmaIcon } from './FigmaIcon';
 import {
   DIMENSION_LABELS,
@@ -148,7 +147,7 @@ export function SourceViewer({
   );
 
   const scrollToChatEnd = () => {
-    requestAnimationFrame(() => {
+    const doScroll = () => {
       if (bodyRef.current) {
         bodyRef.current.scrollTo({
           top: bodyRef.current.scrollHeight,
@@ -156,14 +155,16 @@ export function SourceViewer({
         });
       }
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    });
+    };
+    requestAnimationFrame(doScroll);
+    setTimeout(doScroll, 120);
   };
 
   useEffect(() => {
     if (followUpMessages.length > 0 || isChatting) {
       scrollToChatEnd();
     }
-  }, [followUpMessages.length, isChatting]);
+  }, [followUpMessages.length, isChatting, viewMode]);
 
   useEffect(() => {
     const wasUploading = prevUploadingRef.current;
@@ -1184,8 +1185,8 @@ export function SourceViewer({
           <div className="mt-5 pt-4 border-t border-[#2E3033] space-y-3">
             <div className="flex items-center justify-between">
               <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9AA0A6]">
-                <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
-                <span>BriefReady Chat</span>
+                <BriefReadyLogo className="h-4 w-auto" />
+                <span>Chat</span>
               </div>
               <span className="text-[10px] font-mono text-[#6E7277]">
                 {followUpMessages.length} msg{followUpMessages.length === 1 ? '' : 's'}
@@ -1203,7 +1204,7 @@ export function SourceViewer({
                       className="w-6 h-6 rounded-full bg-[#161719] border border-[#3C3E42] flex items-center justify-center shrink-0 mt-0.5"
                       aria-hidden="true"
                     >
-                      <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
+                      <BriefReadyMark className="w-4 h-4" />
                     </div>
                   )}
 
@@ -1224,7 +1225,7 @@ export function SourceViewer({
                     className="w-6 h-6 rounded-full bg-[#161719] border border-[#3C3E42] flex items-center justify-center shrink-0 mt-0.5"
                     aria-hidden="true"
                   >
-                    <Sparkles className="w-3 h-3 text-[#8AB4F8]" />
+                    <BriefReadyMark className="w-4 h-4" />
                   </div>
                   <div className="rounded-2xl rounded-tl-sm bg-[#161719] border border-[#2E3033] px-3.5 py-2.5">
                     <GeminiThinkingDots size="sm" />
