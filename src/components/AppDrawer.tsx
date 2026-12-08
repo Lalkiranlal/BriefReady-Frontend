@@ -116,7 +116,10 @@ export function AppDrawer({
 
         <button
           type="button"
-          onClick={onNewAudit}
+          onClick={() => {
+            setExpanded(true);
+            onNewAudit();
+          }}
           title="New Audit"
           className="h-9 px-2.5 rounded-lg flex items-center gap-3 text-[#E3E3E3] bg-[#1E1F20] hover:bg-[#262729] border border-[#2E3033] transition-colors"
         >
@@ -132,12 +135,14 @@ export function AppDrawer({
               <span>Recent Audits</span>
             </div>
           ) : (
-            <div
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
               title="Recent Audits"
-              className="h-8 flex items-center justify-center text-[#6E7277]"
+              className="w-full h-9 px-2.5 rounded-lg flex items-center justify-center text-[#6E7277] hover:text-[#E3E3E3] hover:bg-[#262729] transition-colors"
             >
               <FigmaIcon name="history" className="w-4 h-4" />
-            </div>
+            </button>
           )}
 
           {expanded && (
@@ -216,7 +221,12 @@ export function AppDrawer({
         <button
           type="button"
           data-tour="settings-trigger"
-          onClick={() => setSettingsOpen((v) => !v)}
+          onClick={() => {
+            if (!expanded) {
+              setExpanded(true);
+            }
+            setSettingsOpen((v) => !v);
+          }}
           title="Settings"
           className={`w-full h-9 px-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer ${
             settingsOpen
