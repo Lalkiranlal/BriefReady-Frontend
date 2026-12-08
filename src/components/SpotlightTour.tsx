@@ -18,29 +18,36 @@ export const WORKSPACE_TOUR_STEPS: TourStep[] = [
     placement: 'right',
   },
   {
+    target: 'edit-button',
+    title: '2 · Full Document Editor',
+    story:
+      'Click Edit anytime to open the full-page rich-text Document Editor with live headings outline, rulers, page-wise layout, formatting toolbar, shortcuts, and .docx/.pdf export.',
+    placement: 'bottom',
+  },
+  {
     target: 'chat-composer',
-    title: '2 · BriefReady Assistant & Context',
+    title: '3 · BriefReady Assistant & Context',
     story:
       'Chat directly with the BriefReady bot, ask about risks or client replies, or append follow-up details anytime—your session context stays intact.',
     placement: 'right',
   },
   {
     target: 'settings-trigger',
-    title: '3 · Domain & Custom Verticals',
+    title: '4 · Domain & Custom Verticals',
     story:
       'Open Settings to choose Auto-Detect (with an optional custom vertical hint), lock a preset domain, or switch AI provider failover.',
     placement: 'right',
   },
   {
     target: 'review-pane',
-    title: '4 · 5-Perspective Review Board',
+    title: '5 · 5-Perspective Review Board',
     story:
       'One pass spins up 4 domain specialists plus Roadblocker Radar, conditional tasks, and Email/WhatsApp client questions.',
     placement: 'left',
   },
   {
     target: 'app-drawer',
-    title: '5 · Saved Sessions & History',
+    title: '6 · Saved Sessions & History',
     story:
       'Expand the left rail to revisit Firestore-saved audits with their full chat context, start a New Audit, or adjust settings.',
     placement: 'right',
@@ -91,8 +98,15 @@ export const ANALYSIS_TOUR_STEPS: TourStep[] = [
     placement: 'left',
   },
   {
+    target: 'edit-button',
+    title: '7 · Full Document Editor & Suggestions',
+    story:
+      'Open Edit for the full-page rich-text editor—format headings, lists, colors, and indentation, insert AI suggestions from the side drawer, and export to .docx or .pdf.',
+    placement: 'bottom',
+  },
+  {
     target: 'chat-composer',
-    title: '7 · Follow-up Chat & Live Updates',
+    title: '8 · Follow-up Chat & Live Updates',
     story:
       'Append client replies, budget, or timeline updates here to re-audit and update your Readiness Score while keeping full session history.',
     placement: 'right',

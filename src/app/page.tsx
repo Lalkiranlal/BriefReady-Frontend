@@ -40,6 +40,11 @@ import { EditableBriefTab } from '@/components/EditableBriefTab';
 
 type TabKey = 'audit' | 'plan' | 'questions' | 'brief';
 
+const getTourDoneKey = (uid?: string | null) =>
+  uid ? `briefready_tour_done_${uid}` : 'briefready_tour_done';
+const getAnalysisTourDoneKey = (uid?: string | null) =>
+  uid ? `briefready_analysis_tour_done_${uid}` : 'briefready_analysis_tour_done';
+
 export default function HomePage() {
   const [isBooting, setIsBooting] = useState(true);
   const [hasOnboarded, setHasOnboarded] = useState(false);
@@ -205,7 +210,8 @@ export default function HomePage() {
       if (!authReady) {
         authReady = true;
         const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
-        const savedTourDone = window.localStorage.getItem('briefready_tour_done') === 'true';
+        const savedTourDone =
+          window.localStorage.getItem(getTourDoneKey(user?.uid)) === 'true';
 
         const shouldEnterWorkspace = Boolean(user && savedOnboarded);
         setHasOnboarded(shouldEnterWorkspace);
@@ -487,7 +493,9 @@ export default function HomePage() {
         }
       });
 
-      if (window.localStorage.getItem('briefready_analysis_tour_done') !== 'true') {
+      if (
+        window.localStorage.getItem(getAnalysisTourDoneKey(currentUser?.uid)) !== 'true'
+      ) {
         setShowTour(false);
         setActiveTab('audit');
         setShowAnalysisTour(true);
@@ -791,7 +799,8 @@ export default function HomePage() {
           window.localStorage.setItem('briefready_domain', selectedDomain);
           window.localStorage.setItem('briefready_onboarded', 'true');
           setHasOnboarded(true);
-          if (window.localStorage.getItem('briefready_tour_done') !== 'true') {
+          const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+          if (window.localStorage.getItem(getTourDoneKey(uid)) !== 'true') {
             setShowTour(true);
           }
         }}
@@ -1264,7 +1273,8 @@ export default function HomePage() {
       {showTour && !showAnalysisTour && (
         <SpotlightTour
           onFinish={() => {
-            window.localStorage.setItem('briefready_tour_done', 'true');
+            const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+            window.localStorage.setItem(getTourDoneKey(uid), 'true');
             setShowTour(false);
           }}
         />
@@ -1280,7 +1290,8 @@ export default function HomePage() {
             if (step.target === 'tab-brief') setActiveTab('brief');
           }}
           onFinish={() => {
-            window.localStorage.setItem('briefready_analysis_tour_done', 'true');
+            const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+            window.localStorage.setItem(getAnalysisTourDoneKey(uid), 'true');
             setActiveTab('audit');
             setShowAnalysisTour(false);
           }}
