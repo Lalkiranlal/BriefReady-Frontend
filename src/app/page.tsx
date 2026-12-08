@@ -87,6 +87,11 @@ export default function HomePage() {
   const isResizingSplitRef = useRef(false);
 
   useEffect(() => {
+    // Wake up the Render backend in the background as soon as the app loads.
+    fetch(getApiUrl('/api/health')).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
       if (!isResizingSplitRef.current || !mainContainerRef.current) return;
       const rect = mainContainerRef.current.getBoundingClientRect();

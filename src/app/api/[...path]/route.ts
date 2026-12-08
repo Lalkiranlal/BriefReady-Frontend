@@ -36,7 +36,7 @@ async function proxyRequest(
       method: req.method,
       headers,
       body,
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(58000),
     });
 
     const responseBuffer = await upstream.arrayBuffer();
@@ -56,9 +56,17 @@ async function proxyRequest(
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Upstream backend error';
+    const isTimeout =
+      (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) ||
+      msg.toLowerCase().includes('timeout') ||
+      msg.toLowerCase().includes('aborted');
     return NextResponse.json(
-      { error: `Backend proxy error (${targetUrl}): ${msg}` },
-      { status: 502 }
+      {
+        error: isTimeout
+          ? 'Backend timed out (the server may have been waking up from sleep or the AI model was slow). Please try again in a few seconds.'
+          : `Backend proxy error (${targetUrl}): ${msg}`,
+      },
+      { status: isTimeout ? 504 : 502 }
     );
   }
 }
