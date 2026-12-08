@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+export const maxDuration = 60;
+
 async function proxyRequest(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
@@ -29,27 +31,36 @@ async function proxyRequest(
   const body =
     req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
 
-  const upstream = await fetch(targetUrl, {
-    method: req.method,
-    headers,
-    body,
-  });
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(55000),
+    });
 
-  const responseBuffer = await upstream.arrayBuffer();
-  const responseHeaders = new Headers();
-  responseHeaders.set(
-    'content-type',
-    upstream.headers.get('content-type') || 'application/json'
-  );
-  const disposition = upstream.headers.get('content-disposition');
-  if (disposition) {
-    responseHeaders.set('content-disposition', disposition);
+    const responseBuffer = await upstream.arrayBuffer();
+    const responseHeaders = new Headers();
+    responseHeaders.set(
+      'content-type',
+      upstream.headers.get('content-type') || 'application/json'
+    );
+    const disposition = upstream.headers.get('content-disposition');
+    if (disposition) {
+      responseHeaders.set('content-disposition', disposition);
+    }
+
+    return new NextResponse(responseBuffer, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Upstream backend error';
+    return NextResponse.json(
+      { error: `Backend proxy error (${targetUrl}): ${msg}` },
+      { status: 502 }
+    );
   }
-
-  return new NextResponse(responseBuffer, {
-    status: upstream.status,
-    headers: responseHeaders,
-  });
 }
 
 export async function GET(

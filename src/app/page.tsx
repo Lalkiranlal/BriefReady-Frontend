@@ -291,22 +291,41 @@ export default function HomePage() {
     setError(null);
 
     try {
+      const compactAnalysis = analysis
+        ? {
+            detectedDomain: analysis.detectedDomain,
+            readinessScore: analysis.readinessScore,
+            readinessLabel: analysis.readinessLabel,
+            roadblockers: analysis.roadblockers,
+            questions: analysis.questions,
+          }
+        : null;
+
       const chatRes = await fetch(getApiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: appendText,
           rawRequest,
-          analysis,
+          analysis: compactAnalysis,
           history: nextMessages.map((m) => ({ role: m.role, content: m.content })),
           providerPreference,
         }),
       });
-      const chatData = (await chatRes.json()) as {
-        reply?: string;
-        shouldReanalyze?: boolean;
-        error?: string;
-      };
+      const rawText = await chatRes.text();
+      let chatData: { reply?: string; shouldReanalyze?: boolean; error?: string } = {};
+      try {
+        chatData = JSON.parse(rawText) as typeof chatData;
+      } catch {
+        chatData = {
+          error: `HTTP ${chatRes.status}: ${rawText.slice(0, 140) || 'Invalid response from /api/chat'}`,
+        };
+      }
+
+      if (!chatRes.ok) {
+        setError(chatData.error || `Chat failed with HTTP ${chatRes.status}.`);
+        return;
+      }
 
       const botReplyText =
         chatRes.ok && chatData.reply
