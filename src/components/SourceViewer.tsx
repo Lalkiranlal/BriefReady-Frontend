@@ -23,7 +23,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { getApiUrl } from '@/lib/api';
-import { GeminiThinkingDots } from './BriefReadyLogo';
+import { BriefReadyLoader, GeminiThinkingDots } from './BriefReadyLogo';
 import { FigmaIcon } from './FigmaIcon';
 import {
   DIMENSION_LABELS,
@@ -1120,7 +1120,16 @@ export function SourceViewer({
         }}
         className="flex-1 p-4 overflow-y-auto min-h-[240px]"
       >
-        {viewMode === 'edit' ? (
+        {isUploading ? (
+          <BriefReadyLoader
+            label="Parsing document..."
+            thinkingSteps={[
+              'Reading uploaded document...',
+              'Extracting text & formatting...',
+              'Preparing brief for Virtual Review...',
+            ]}
+          />
+        ) : viewMode === 'edit' ? (
           hasAnalysis && editSubMode === 'inline' && pendingSuggestions.length > 0 ? (
             renderInlineSuggestedDocument()
           ) : (
