@@ -148,6 +148,7 @@ export async function saveUserProfile(
 
 export async function loadUserSessions(uid: string | null): Promise<StoredAuditSession[]> {
   if (!uid) return [];
+  if (uid === 'guest') return readLocalSessions('guest');
 
   try {
     const db = getFirebaseDb();
@@ -218,6 +219,10 @@ export async function saveUserSession(
   const existing = readLocalSessions(uid).filter((s) => s.id !== cleanSession.id);
   writeLocalSessions(uid, [cleanSession, ...existing]);
 
+  if (uid === 'guest') {
+    return { ok: true };
+  }
+
   try {
     const db = getFirebaseDb();
     const batch = writeBatch(db);
@@ -258,6 +263,8 @@ export async function renameUserSession(
   );
   writeLocalSessions(uid, updated);
 
+  if (uid === 'guest') return;
+
   try {
     const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid, 'sessions', sessionId), {
@@ -274,6 +281,8 @@ export async function deleteUserSession(uid: string | null, sessionId: string): 
 
   const filtered = readLocalSessions(uid).filter((s) => s.id !== sessionId);
   writeLocalSessions(uid, filtered);
+
+  if (uid === 'guest') return;
 
   try {
     const db = getFirebaseDb();

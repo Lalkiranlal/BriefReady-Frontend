@@ -52,6 +52,8 @@ export default function HomePage() {
   const [showTour, setShowTour] = useState(false);
   const [showAnalysisTour, setShowAnalysisTour] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isGuest, setIsGuest] = useState(false);
+  const effectiveUid = currentUser?.uid ?? (isGuest ? 'guest' : null);
   const [rawRequest, setRawRequest] = useState<string>('');
   const [sampleId, setSampleId] = useState<string | undefined>(undefined);
   const [domainMode, setDomainMode] = useState<DomainPreset>('AUTO');
@@ -143,6 +145,57 @@ export default function HomePage() {
       setError(null);
 
       if (!user) {
+        const savedGuest = window.localStorage.getItem('briefready_guest') === 'true';
+        const savedOnboarded = window.localStorage.getItem('briefready_onboarded') === 'true';
+
+        if (savedGuest && savedOnboarded) {
+          setIsGuest(true);
+          const guestDraft = loadActiveDraftCache('guest');
+          if (guestDraft) {
+            setRawRequest(guestDraft.rawRequest ?? '');
+            setUploadedFiles(guestDraft.uploadedFiles ?? []);
+            setSessionMessages(guestDraft.messages ?? []);
+            setBlockerNotes(guestDraft.blockerNotes ?? {});
+            setActiveHistoryId(guestDraft.sessionId ?? null);
+            if (guestDraft.domainMode) setDomainMode(guestDraft.domainMode);
+            if (guestDraft.customDomainHint !== undefined) {
+              setCustomDomainHint(guestDraft.customDomainHint);
+            }
+            if (guestDraft.analysis) {
+              setAnalysis(guestDraft.analysis);
+              setEnabledLensIds(guestDraft.analysis.activeLenses.map((l) => l.id));
+            }
+          }
+
+          void loadUserSessions('guest').then((sessions) => {
+            const mapped: AuditHistoryItem[] = sessions.map((s) => ({
+              id: s.id,
+              title: s.title,
+              domain: s.domain,
+              readinessScore: s.readinessScore,
+              rawRequest: s.rawRequest,
+              uploadedFiles: s.uploadedFiles,
+              analysis: s.analysis,
+              messages: s.messages,
+              blockerNotes: s.blockerNotes,
+              domainMode: s.domainMode,
+              customDomainHint: s.customDomainHint,
+            }));
+            setHistory(mapped);
+          });
+
+          if (!authReady) {
+            authReady = true;
+            setHasOnboarded(true);
+            if (window.localStorage.getItem(getTourDoneKey('guest')) !== 'true') {
+              setShowTour(true);
+            }
+            finishBootIfReady();
+          }
+          return;
+        }
+
+        setIsGuest(false);
         if (!authReady) {
           authReady = true;
           setHasOnboarded(false);
@@ -150,6 +203,9 @@ export default function HomePage() {
         }
         return;
       }
+
+      window.localStorage.removeItem('briefready_guest');
+      setIsGuest(false);
 
       // 1. Hydrate this specific user's local draft cache
       const cachedDraft = loadActiveDraftCache(user.uid);
@@ -240,9 +296,9 @@ export default function HomePage() {
 
   // Keep active uploaded doc, chat thread, and analysis cached locally per user across refreshes
   useEffect(() => {
-    if (isBooting || !currentUser?.uid) return;
+    if (isBooting || !effectiveUid) return;
     if (!rawRequest && uploadedFiles.length === 0 && sessionMessages.length === 0 && !analysis) return;
-    saveActiveDraftCache(currentUser.uid, {
+    saveActiveDraftCache(effectiveUid, {
       sessionId: activeHistoryId,
       rawRequest,
       uploadedFiles,
@@ -255,7 +311,7 @@ export default function HomePage() {
     });
   }, [
     isBooting,
-    currentUser?.uid,
+    effectiveUid,
     activeHistoryId,
     rawRequest,
     uploadedFiles,
@@ -267,7 +323,7 @@ export default function HomePage() {
   ]);
 
   const handleNewAudit = () => {
-    clearActiveDraftCache(currentUser?.uid ?? null);
+    clearActiveDraftCache(effectiveUid);
     setRawRequest('');
     setSampleId(undefined);
     setUploadedFiles([]);
@@ -307,12 +363,12 @@ export default function HomePage() {
 
   const handleRenameHistory = (id: string, newTitle: string) => {
     setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, title: newTitle } : h)));
-    void renameUserSession(currentUser?.uid ?? null, id, newTitle);
+    void renameUserSession(effectiveUid, id, newTitle);
   };
 
   const handleDeleteHistory = (id: string) => {
     setHistory((prev) => prev.filter((h) => h.id !== id));
-    void deleteUserSession(currentUser?.uid ?? null, id);
+    void deleteUserSession(effectiveUid, id);
     if (activeHistoryId === id) {
       handleNewAudit();
     }
@@ -390,7 +446,7 @@ export default function HomePage() {
         ...rest,
       ];
     });
-    void saveUserSession(currentUser?.uid ?? null, stored).then((res) => {
+    void saveUserSession(effectiveUid, stored).then((res) => {
       if (!res.ok && res.error) setError(`Firestore save issue: ${res.error}`);
     });
   };
@@ -492,14 +548,14 @@ export default function HomePage() {
         analysis: result,
         updatedAt: Date.now(),
       };
-      void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+      void saveUserSession(effectiveUid, stored).then((saveRes) => {
         if (!saveRes.ok && saveRes.error) {
           setError(`Firestore save issue: ${saveRes.error}`);
         }
       });
 
       if (
-        window.localStorage.getItem(getAnalysisTourDoneKey(currentUser?.uid)) !== 'true'
+        window.localStorage.getItem(getAnalysisTourDoneKey(effectiveUid)) !== 'true'
       ) {
         setShowTour(false);
         setActiveTab('audit');
@@ -680,7 +736,7 @@ export default function HomePage() {
             ...prev,
           ];
         });
-        void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+        void saveUserSession(effectiveUid, stored).then((saveRes) => {
         if (!saveRes.ok && saveRes.error) {
           setError(`Firestore save issue: ${saveRes.error}`);
         }
@@ -728,7 +784,7 @@ export default function HomePage() {
       setHistory((prev) =>
         prev.map((h) => (h.id === activeHistoryId ? { ...h, blockerNotes: nextNotes } : h))
       );
-      void saveUserSession(currentUser?.uid ?? null, stored).then((saveRes) => {
+      void saveUserSession(effectiveUid, stored).then((saveRes) => {
         if (!saveRes.ok && saveRes.error) {
           setError(`Firestore save issue: ${saveRes.error}`);
         }
@@ -799,12 +855,22 @@ export default function HomePage() {
         initialDomain={domainMode}
         initialStep={onboardingInitialStep}
         currentUser={currentUser}
-        onComplete={(selectedDomain) => {
+        onComplete={(selectedDomain, guest) => {
           setDomainMode(selectedDomain);
           window.localStorage.setItem('briefready_domain', selectedDomain);
           window.localStorage.setItem('briefready_onboarded', 'true');
+          if (guest) {
+            window.localStorage.setItem('briefready_guest', 'true');
+            setIsGuest(true);
+          } else {
+            window.localStorage.removeItem('briefready_guest');
+            setIsGuest(false);
+          }
           setHasOnboarded(true);
-          const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+          const uid =
+            currentUser?.uid ??
+            getFirebaseAuth()?.currentUser?.uid ??
+            (guest ? 'guest' : null);
           if (window.localStorage.getItem(getTourDoneKey(uid)) !== 'true') {
             setShowTour(true);
           }
@@ -834,6 +900,7 @@ export default function HomePage() {
         providerPreference={providerPreference}
         onChangeProviderPreference={setProviderPreference}
         userEmail={currentUser?.email ?? null}
+        isGuest={isGuest}
         onSignIn={() => {
           window.localStorage.removeItem('briefready_onboarded');
           window.sessionStorage.setItem('briefready_onboarding_step', '2');
@@ -841,7 +908,11 @@ export default function HomePage() {
           setHasOnboarded(false);
         }}
         onSignOut={() => {
-          void signOut(getFirebaseAuth());
+          if (currentUser) {
+            void signOut(getFirebaseAuth());
+          }
+          window.localStorage.removeItem('briefready_guest');
+          setIsGuest(false);
           setRawRequest('');
           setAnalysis(null);
           setSessionMessages([]);
@@ -862,7 +933,7 @@ export default function HomePage() {
           <div className="max-w-[1440px] mx-auto px-5 py-2.5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <BriefReadyLogo className="h-7 w-auto shrink-0" />
-              {currentUser && (
+              {currentUser ? (
                 <span className="text-xs text-[#9AA0A6] truncate hidden sm:inline">
                   Welcome,{' '}
                   <span className="text-[#E3E3E3] font-medium">
@@ -871,7 +942,25 @@ export default function HomePage() {
                       'there'}
                   </span>
                 </span>
-              )}
+              ) : isGuest ? (
+                <span className="hidden sm:inline-flex items-center gap-2 text-xs text-[#9AA0A6]">
+                  <span className="px-2 py-0.5 rounded-full bg-[#262729] border border-[#3C3E42] text-[11px] text-[#E3E3E3]">
+                    Guest Mode
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.localStorage.removeItem('briefready_onboarded');
+                      window.sessionStorage.setItem('briefready_onboarding_step', '2');
+                      setOnboardingInitialStep(2);
+                      setHasOnboarded(false);
+                    }}
+                    className="text-[11px] text-[#8AB4F8] hover:underline cursor-pointer"
+                  >
+                    Sign in to sync
+                  </button>
+                </span>
+              ) : null}
             </div>
 
             {analysis && (
@@ -1278,7 +1367,7 @@ export default function HomePage() {
       {showTour && !showAnalysisTour && (
         <SpotlightTour
           onFinish={() => {
-            const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+            const uid = effectiveUid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
             window.localStorage.setItem(getTourDoneKey(uid), 'true');
             setShowTour(false);
           }}
@@ -1295,7 +1384,7 @@ export default function HomePage() {
             if (step.target === 'tab-brief') setActiveTab('brief');
           }}
           onFinish={() => {
-            const uid = currentUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
+            const uid = effectiveUid ?? getFirebaseAuth()?.currentUser?.uid ?? null;
             window.localStorage.setItem(getAnalysisTourDoneKey(uid), 'true');
             setActiveTab('audit');
             setShowAnalysisTour(false);

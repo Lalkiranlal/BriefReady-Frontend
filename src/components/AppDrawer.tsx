@@ -74,6 +74,7 @@ interface AppDrawerProps {
   providerPreference: ProviderPreference;
   onChangeProviderPreference: (pref: ProviderPreference) => void;
   userEmail: string | null;
+  isGuest?: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -93,6 +94,7 @@ export function AppDrawer({
   providerPreference,
   onChangeProviderPreference,
   userEmail,
+  isGuest = false,
   onSignIn,
   onSignOut,
 }: AppDrawerProps) {
@@ -358,18 +360,43 @@ export function AppDrawer({
               <div className="pt-2.5 border-t border-[#2E3033]">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-[#9AA0A6] truncate">
-                    {userEmail ?? 'Signed in'}
+                    {isGuest ? 'Guest mode (local)' : (userEmail ?? 'Signed in')}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      onSignOut();
-                    }}
-                    className="text-[#F87171] hover:underline font-medium shrink-0 ml-2 cursor-pointer"
-                  >
-                    Log out
-                  </button>
+                  {isGuest ? (
+                    <div className="flex items-center gap-2 shrink-0 ml-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          onSignIn();
+                        }}
+                        className="text-[#8AB4F8] hover:underline font-medium cursor-pointer"
+                      >
+                        Sign in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          onSignOut();
+                        }}
+                        className="text-[#9AA0A6] hover:text-[#E3E3E3] hover:underline font-medium cursor-pointer"
+                      >
+                        Exit
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onSignOut();
+                      }}
+                      className="text-[#F87171] hover:underline font-medium shrink-0 ml-2 cursor-pointer"
+                    >
+                      Log out
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

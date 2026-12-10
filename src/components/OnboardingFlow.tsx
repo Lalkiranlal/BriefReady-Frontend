@@ -15,7 +15,7 @@ interface OnboardingFlowProps {
   initialDomain: DomainPreset;
   initialStep?: 0 | 1 | 2;
   currentUser: User | null;
-  onComplete: (selectedDomain: DomainPreset) => void;
+  onComplete: (selectedDomain: DomainPreset, isGuest?: boolean) => void;
 }
 
 const FIELD_OPTIONS = DOMAIN_OPTIONS.filter((opt) => opt.value !== 'AUTO');
@@ -109,7 +109,7 @@ export function OnboardingFlow({
     );
   };
 
-  const finishOnboarding = () => {
+  const finishOnboarding = (isGuest = false) => {
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('briefready_onboarding_step');
       if (selectedSpecialties.length > 0) {
@@ -119,7 +119,7 @@ export function OnboardingFlow({
         );
       }
     }
-    onComplete(selectedDomain);
+    onComplete(selectedDomain, isGuest);
   };
 
   const handleGoogleSignIn = async () => {
@@ -622,13 +622,21 @@ export function OnboardingFlow({
                 </button>
               </form>
 
-              <div className="flex items-center justify-between text-xs pt-1">
+              <div className="flex items-center justify-between text-xs pt-1 gap-3">
                 <button
                   type="button"
                   onClick={() => goToStep(1)}
                   className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
                 >
                   ← Back
+                </button>
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => finishOnboarding(true)}
+                  className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors disabled:opacity-50 cursor-pointer underline underline-offset-4 decoration-[#3C3E42] hover:decoration-[#9AA0A6]"
+                >
+                  Continue as Guest →
                 </button>
               </div>
             </div>
