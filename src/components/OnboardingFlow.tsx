@@ -287,9 +287,16 @@ export function OnboardingFlow({
                 >
                   Get started →
                 </button>
-                <p className="text-xs text-[#6E7277]">
-                  Your craft. Your context. A better brief.
-                </p>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#6E7277]">Your craft. Your context. A better brief.</span>
+                  <button
+                    type="button"
+                    onClick={() => finishOnboarding(true)}
+                    className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
+                  >
+                    Try as guest →
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -622,21 +629,22 @@ export function OnboardingFlow({
                 </button>
               </form>
 
-              <div className="flex items-center justify-between text-xs pt-1 gap-3">
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => finishOnboarding(true)}
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-medium text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-[#262729]/60 border border-[#2E3033] transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                Continue as guest
+              </button>
+
+              <div className="flex items-center justify-between text-xs pt-1">
                 <button
                   type="button"
                   onClick={() => goToStep(1)}
                   className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors cursor-pointer"
                 >
                   ← Back
-                </button>
-                <button
-                  type="button"
-                  disabled={authLoading}
-                  onClick={() => finishOnboarding(true)}
-                  className="font-medium text-[#9AA0A6] hover:text-[#E3E3E3] transition-colors disabled:opacity-50 cursor-pointer underline underline-offset-4 decoration-[#3C3E42] hover:decoration-[#9AA0A6]"
-                >
-                  Continue as Guest →
                 </button>
               </div>
             </div>
